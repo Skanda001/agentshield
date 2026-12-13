@@ -1,185 +1,68 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { Shield, ArrowRight, Github, Check } from "lucide-react";
-import { useAuth } from "@/lib/auth";
+import {createFileRoute, Link} from "@tanstack/react-router"
+import {useState} from "react"
+import {ArrowRight, ArrowUpRight, ShieldCheck, ArrowDown, Download, Bot, Fingerprint} from "lucide-react"
+import {useAuth} from "@/lib/auth"
+import events from "../trace.json"
+import data from "../evaluation.json"
+import "../review.css"
 
-export const Route = createFileRoute("/")({
-  component: Landing,
-});
+export const Route = createFileRoute("/")({component: Landing})
 
-function Landing() {
-  const { tryDemo, isAuthenticated } = useAuth();
-  const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  async function startDemo() {
-    setError("");
-    setLoading(true);
-    try {
-      await tryDemo();
-      navigate({ to: "/app" });
-    } catch (err: any) {
-      console.error("Demo setup error:", err);
-      const detail = err?.response?.data?.detail;
-      const msg =
-        typeof detail === "string"
-          ? detail
-          : err?.message || "Demo setup failed. Please try again.";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <div className="min-h-screen bg-bg text-white overflow-hidden">
-      {/* Decorative background */}
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[800px] rounded-full bg-accent/5 blur-[120px]" />
-        <div className="absolute bottom-0 right-0 w-[600px] h-[600px] rounded-full bg-danger/5 blur-[120px]" />
-      </div>
-
-      {/* Nav */}
-      <nav className="relative z-10 max-w-6xl mx-auto px-6 py-6 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Shield className="w-6 h-6 text-accent" />
-          <span className="font-bold text-lg">AgentShield</span>
-        </div>
-        <div className="flex items-center gap-4">
-          {/* Fix #20: GitHub link */}
-          <a
-            href="https://github.com/skanda001/agentshield"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-sm text-gray-400 hover:text-white flex items-center gap-1.5 transition-colors"
-          >
-            <Github className="w-4 h-4" />
-            <span className="hidden sm:inline">GitHub</span>
-          </a>
-
-          {isAuthenticated ? (
-            <Link to="/app" className="btn-primary text-sm">
-              Go to Dashboard
-            </Link>
-          ) : (
-            <Link to="/login" className="text-sm text-gray-300 hover:text-white">
-              Sign in
-            </Link>
-          )}
-        </div>
-      </nav>
-
-      {/* Hero */}
-      <section className="relative z-10 max-w-6xl mx-auto px-6 pt-16 pb-24">
-        <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border bg-panel text-xs text-gray-400 mb-6">
-            <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse-soft" />
-            Live on Render · Neon · Vercel
-          </div>
-
-          <h1 className="text-5xl md:text-6xl font-extrabold leading-[1.05] tracking-tight mb-6">
-            Security for <span className="text-accent">AI agents</span>
-            <br />
-            that actually works.
-          </h1>
-
-          <p className="text-xl text-gray-400 leading-relaxed mb-10 max-w-2xl">
-            AgentShield intercepts every tool call an AI agent makes, decides
-            <span className="text-white"> allow / block / escalate</span>, and
-            records every decision in a tamper-evident audit log.
-          </p>
-
-          <div className="flex items-center gap-4 flex-wrap">
-            <button
-              onClick={startDemo}
-              disabled={loading}
-              className="btn-primary text-base px-6 py-3"
-            >
-              {loading ? "Setting up…" : "Try the Demo"}
-              {!loading && <ArrowRight className="w-4 h-4" />}
-            </button>
-            <a
-              href="https://agentshield-qhxo.onrender.com/docs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-ghost text-base px-6 py-3"
-            >
-              View API Docs
-            </a>
-          </div>
-
-          {error && (
-            <div className="mt-4 text-danger text-sm">{error}</div>
-          )}
-
-          <p className="text-sm text-gray-500 mt-4">
-            One click. No signup. Loads a fresh tenant with sample data.
-          </p>
-        </div>
-      </section>
-
-      {/* Stats */}
-      <section className="relative z-10 max-w-6xl mx-auto px-6 pb-24">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <Stat value="94%" label="Attack protection" detail="50-attack red-team benchmark" />
-          <Stat value="0%" label="False positives" detail="On 100+ benign calls" />
-          <Stat value="66" label="Tests passing" detail="Unit + integration" />
-        </div>
-      </section>
-
-      {/* Features */}
-      <section className="relative z-10 max-w-6xl mx-auto px-6 pb-24">
-        <h2 className="text-2xl font-bold mb-8">What it does</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-4">
-          <Feature text="Intercepts every agent tool call" />
-          <Feature text="YAML policy engine with specificity + priority resolution" />
-          <Feature text="Deterministic risk scoring with explainable signals" />
-          <Feature text="Prompt-injection detection (12 patterns)" />
-          <Feature text="PII detection: Aadhaar, PAN, UPI, phone" />
-          <Feature text="Hash-chained, HMAC-signed audit log" />
-          <Feature text="Human-in-the-loop approval workflow" />
-          <Feature text="4-level kill switch (global, tenant, agent, tool)" />
-          <Feature text="Python SDK with @shield.protect decorator" />
-          <Feature text="LangGraph demo agent showing live enforcement" />
-        </div>
-      </section>
-
-      {/* Footer */}
-      <footer className="relative z-10 max-w-6xl mx-auto px-6 py-12 border-t border-border text-sm text-gray-500 flex items-center justify-between">
-        <div>Built with FastAPI · Postgres · React · LangGraph</div>
-        <div className="flex items-center gap-4">
-          <a
-            href="https://github.com/bsskaur/agentshield"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-white transition-colors flex items-center gap-1.5"
-          >
-            <Github className="w-4 h-4" />
-            Source
-          </a>
-          <span>© 2026 AgentShield</span>
-        </div>
-      </footer>
-    </div>
-  );
+function Layers(){
+  return <svg className="layers" viewBox="0 0 540 370" aria-label="Three layers of gateway checks" role="img">
+    <defs>
+      <pattern id="dots" width="17" height="17" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a8bbad"/></pattern>
+      <linearGradient id="glass" x2="1" y2="1"><stop stopColor="#baffca"/><stop offset="1" stopColor="#42d995"/></linearGradient>
+    </defs>
+    <rect width="540" height="370" fill="url(#dots)"/>
+    {[2,1,0].map(i=><g key={i} transform={'translate(0 '+i*65+')'}>
+      <path d="M52 112L241 20 430 112V127L241 220 52 127Z" fill={i===0?"#18b77c":"#0c423b"} stroke="#093931" strokeWidth="2"/>
+      <path d="M52 112L241 20 430 112 241 205Z" fill={i===0?"url(#glass)":i===1?"#e9fff3":"#83c8ae"} stroke="#093931" strokeWidth="2"/>
+      <path d="M77 112L241 32 405 112 241 192Z" fill="none" stroke="#126453" strokeDasharray="4 5"/>
+      <path d="M339 166H450l16 -16h51" fill="none" stroke="#13483e"/>
+      <circle cx="339" cy="166" r="4" fill="#113d35"/>
+      <text x="514" y="140" textAnchor="end" fontFamily="monospace" fontSize="13" fill="#093931">{["IDENTITY","POLICY","AUDIT"][i]}</text>
+    </g>)}
+    <g transform="translate(241 110) scale(1 .62) rotate(-14)">
+      <path d="M0 -87Q32 -63 78 -57V-9Q78 42 0 86Q-78 42 -78 -9V-57Q-32 -63 0 -87" fill="#073d34"/>
+      <path d="M-34 -4L-8 24 39 -29" stroke="#a3ffbc" strokeWidth="14" fill="none" strokeLinecap="round"/>
+    </g>
+  </svg>
 }
 
-function Stat({ value, label, detail }: { value: string; label: string; detail: string }) {
-  return (
-    <div className="card card-hover p-6">
-      <div className="text-4xl font-bold text-accent mb-2">{value}</div>
-      <div className="font-semibold mb-1">{label}</div>
-      <div className="text-sm text-gray-500">{detail}</div>
-    </div>
-  );
-}
-
-function Feature({ text }: { text: string }) {
-  return (
-    <div className="flex items-start gap-3 py-2">
-      <Check className="w-5 h-5 text-success flex-shrink-0 mt-0.5" />
-      <span className="text-gray-300">{text}</span>
-    </div>
-  );
+const labels:Record<string,string>={ALLOW:"Allowed",BLOCK:"Blocked",HITL:"Review",REJECT:"Rejected"}
+function Landing(){
+  const {isAuthenticated}=useAuth()
+  const [selected,choose]=useState(2)
+  const [filter,setFilter]=useState("All")
+  const event=events[selected]
+  const m=data.hybrid
+  const destination=isAuthenticated?"/app":"/login"
+  return <div className="review">
+    <nav><a href="/" className="wordmark"><ShieldCheck size={30}/> AgentShield</a>
+      <a href="#run">Demo</a><a href="#metrics">Evaluation</a>
+      <Link className="enter" to={destination}>{isAuthenticated?"Dashboard":"Sign in"} <ArrowUpRight size={17}/></Link></nav>
+    <section className="intro"><div>
+      <small><i/> AI AGENT SECURITY</small>
+      <h1>Every action<br/>gets a <em>check.</em></h1>
+      <p>Verify the agent, inspect the tool request and decide when a human should step in.</p>
+      <div className="actions"><a className="primary" href="#run">Explore the demo <ArrowDown size={17}/></a>
+      <Link to={destination}>Open dashboard <ArrowRight size={17}/></Link></div>
+    </div><Layers/></section>
+    <section id="run"><small>01 / RECORDED DEMO</small><h2>Two agents. Eight requests.</h2>
+      <p>Inspect a local run with simulated orders and payments. Select a request to see the outcome.</p>
+      <div className="filters">{["All","Support","Finance"].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);choose(f==="Finance"?4:f==="Support"?1:2)}}>{f}</button>)}
+      <a download="agentshield-run.json" href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(events,null,2))}><Download size={16}/> Export</a></div>
+      <div className="inspector"><div>{events.map((e,i)=>filter==="All"||filter===e.agent?<button key={i} className="event" aria-pressed={selected===i} onClick={()=>choose(i)}>
+        <span>0{i+1}</span><b><Bot size={17}/>{e.agent}</b><code>{e.tool}</code><strong className={e.result}>{labels[e.result]}</strong></button>:null)}</div>
+        <article aria-live="polite"><Fingerprint size={36}/><small>REQUEST 0{selected+1} / {event.agent.toUpperCase()}</small>
+        <h3>{labels[event.result]}</h3><code>{event.tool}</code>
+        <p>{event.reason.replaceAll("; ",". ")}</p><footer>{event.result==="REJECT"?"Unsigned request":"Signed request"} · {event.ms} ms</footer></article></div>
+    </section>
+    <section id="metrics"><small>02 / CLASSIFIER EVALUATION</small><h2>How often did it catch an injection?</h2>
+      <p>The classifier and rules flagged {m.tp} of {m.tp+m.fn} injections. They missed {m.fn} and flagged {m.fp} of {m.tn} benign prompts.</p>
+      <div className="scores">{[["Precision",m.precision],["Recall",m.recall],["F1 score",m.f1],["False positive rate",m.fpr]].map(([label,n])=><div key={label}>{label}<b>{(Number(n)*100).toFixed(1)}%</b></div>)}</div>
+      <p>Trained on {data.train} examples and evaluated on {data.evaluated} held-out examples from <a href="https://huggingface.co/datasets/deepset/prompt-injections">deepset/prompt-injections</a>. Local detector p95 was {m.p95_ms.toFixed(3)} ms. This excludes network and gateway time.</p>
+    </section>
+  </div>
 }
