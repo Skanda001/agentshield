@@ -5,7 +5,6 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import pytest
-from app.core import rate_limit
 from app.main import app
 from httpx import ASGITransport, AsyncClient
 from scripts.rotate_key import rotate
@@ -20,7 +19,6 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.asyncio
 async def test_enrolled_agent(monkeypatch, tmp_path):
-    monkeypatch.setattr(rate_limit, "_pool", None)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as web:
         tenant = (await web.post("/api/v1/tenants", json={
             "name": "Integration", "slug": f"guard-{uuid4().hex[:8]}",
@@ -53,6 +51,11 @@ async def test_enrolled_agent(monkeypatch, tmp_path):
                 sdk._post_decision(endpoint, body)
             return post.call_args.kwargs
 
+        forbidden = await web.post("/api/v1/policies", headers=sdk._headers(), json={
+            "tenant_id": tenant, "name": "test",
+            "document": {"name": "test", "version": 1, "rules": [{"name": "test", "effect": "allow"}]},
+        })
+        assert forbidden.status_code == 403, forbidden.text
         unsigned = await web.post(endpoint, headers=sdk._headers(), json=body)
         assert unsigned.status_code == 403
         first = signed()
@@ -67,4 +70,3 @@ async def test_enrolled_agent(monkeypatch, tmp_path):
         await rotate(UUID(agent), new_key)
         assert (await web.get("/api/v1/agents/me", headers=sdk._headers())).status_code == 401
         assert (await web.post("/api/v1/agents/token", json={"api_key": new_key.read_text()})).status_code == 200
-        await rate_limit._pool.aclose()

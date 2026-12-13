@@ -26,12 +26,18 @@ from app.services import policy_service as svc
 router = APIRouter(tags=["policies"])
 
 
+def _require_policy_writer(agent):
+    if not {"admin", "superadmin", "write:policy"}.intersection(agent.scopes or []):
+        raise HTTPException(status_code=403, detail="Policy write permission required")
+
+
 @router.post("/policies", response_model=PolicyOut, status_code=status.HTTP_201_CREATED)
 async def create_policy(
     payload: PolicyCreate,
     db: AsyncSession = Depends(get_db),
     agent=Depends(get_current_agent),
 ):
+    _require_policy_writer(agent)
     try:
         policy = await svc.create_policy(
             db,
@@ -65,6 +71,7 @@ async def load_policy_from_yaml(
     Path traversal protection: the resolved path must remain inside POLICY_DIR.
     Symlinks that escape the directory are also rejected.
     """
+    _require_policy_writer(agent)
     policy_dir = Path(settings.POLICY_DIR).resolve()
     resolved = (policy_dir / file_path).resolve()
 

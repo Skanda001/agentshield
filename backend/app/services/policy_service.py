@@ -37,9 +37,7 @@ async def create_policy(
         is_active=True,
     )
     db.add(policy)
-    await db.commit()
-    await db.refresh(policy)
-
+    await db.flush()
     await create_policy_version(db, policy=policy, document=document)
     await db.refresh(policy)
     return policy
@@ -78,7 +76,7 @@ DEFAULT_POLICY_DICT = {
 
 
 async def ensure_default_policy(db: AsyncSession, tenant_id: UUID) -> Policy:
-    """Ensure an active enterprise security policy exists for this tenant, creating or upgrading as needed."""
+    """Ensure an active enterprise security policy exists for this tenant, seeding only when no policy exists."""
     from pathlib import Path
 
     from app.policy_engine.dsl import load_and_validate
@@ -111,15 +109,8 @@ async def ensure_default_policy(db: AsyncSession, tenant_id: UUID) -> Policy:
     p = existing.scalar_one_or_none()
 
     if p:
-        p.is_active = True
-        # Check if the policy has current rules containing escalate_fund_transfer
-        curr_doc = await get_current_document(db, p)
-        rule_names = [r.name for r in curr_doc.rules] if curr_doc else []
-        if "escalate_fund_transfer" not in rule_names:
-            await create_policy_version(db, policy=p, document=document)
-        else:
-            await db.commit()
-            await db.refresh(p)
+        if not p.is_active:
+            raise PolicyServiceError("No active policy. Explicit activation required.")
         return p
 
     # Create new policy
@@ -131,9 +122,7 @@ async def ensure_default_policy(db: AsyncSession, tenant_id: UUID) -> Policy:
         is_active=True,
     )
     db.add(new_policy)
-    await db.commit()
-    await db.refresh(new_policy)
-
+    await db.flush()
     await create_policy_version(db, policy=new_policy, document=document)
     await db.refresh(new_policy)
     return new_policy
@@ -151,21 +140,8 @@ async def find_active_policy_for_tenant(
     )
     pol = result.scalar_one_or_none()
     if pol:
-        # Check if current version has up-to-date rules
-        curr_doc = await get_current_document(db, pol)
-        rule_names = [r.name for r in curr_doc.rules] if curr_doc else []
-        if "escalate_fund_transfer" not in rule_names:
-            try:
-                return await ensure_default_policy(db, tenant_id)
-            except Exception:  # noqa: S110
-                pass
         return pol
-
-    # Auto-seed the policy for this tenant
-    try:
-        return await ensure_default_policy(db, tenant_id)
-    except Exception:
-        return None
+    return await ensure_default_policy(db, tenant_id)
 
 
 async def get_current_document(

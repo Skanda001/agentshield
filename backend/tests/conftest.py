@@ -37,3 +37,14 @@ def enable_demo_mode_fixture(monkeypatch):
         monkeypatch.setattr(settings, "DEMO_MODE", True)
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+async def clean_rate_limiter_pool():
+    """Release connections before pytest closes each test's event loop."""
+    from app.core import rate_limit
+
+    yield
+    if rate_limit._pool is not None:
+        await rate_limit._pool.aclose()
+        rate_limit._pool = None

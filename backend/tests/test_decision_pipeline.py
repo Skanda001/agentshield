@@ -37,7 +37,7 @@ async def test_policy_deny_blocks_delete_customer():
                 "tenant_id": tenant_id,
                 "name": "support-bot",
                 "role": "support",
-                "scopes": ["read:order", "read:customer"],
+                "scopes": ["read:order", "read:customer", "write:policy"],
             },
         )
         assert r.status_code == 201, r.text
@@ -67,6 +67,8 @@ async def test_policy_deny_blocks_delete_customer():
                     "resource": "customer",
                     "priority": 100,
                 },
+                {"name": "mask_customer", "action": "read", "resource": "customer",
+                 "effect": "mask", "priority": 50},
                 {"name": "default_escalate", "effect": "escalate", "priority": 1},
             ],
         }
@@ -116,7 +118,17 @@ async def test_policy_deny_blocks_delete_customer():
         assert r.status_code == 200
         inj = r.json()
         assert inj["injection_score"] >= 0.5
-        assert inj["verdict"] in ("ESCALATE", "BLOCK")
+        assert inj["policy_effect"] == "mask"
+        assert inj["verdict"] == "BLOCK"
+
+        r = await client.post(
+            "/api/v1/decide",
+            json={"tool": "read_customer", "arguments": {"email": "alice@example.org"}},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r.status_code == 200
+        assert r.json()["masked"]
+        assert "alice@example.org" not in r.json()["masked_arguments"]["email"]
 
     # ── cleanup ────────────────────────────────────────────────
     try:
