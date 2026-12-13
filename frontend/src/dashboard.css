@@ -19,6 +19,7 @@
   font-size: 12px;
 }
 .ops {
+  overflow-x: clip;
   --line: #263944;
   --accent: #7beac2;
   --sub: #9fb1bb;
