@@ -41,7 +41,7 @@ async def verify_chain(
     """Recompute hashes for every event and verify the chain end-to-end.
 
     Args:
-        tenant_id: When set, only verify events for this tenant (scoped verification).
+        tenant_id: Scope reporting to this tenant while checking the shared chain.
         from_seq:  Start the walk from this seq (inclusive). Defaults to 1.
         to_seq:    End the walk at this seq (inclusive). Defaults to last event.
 
@@ -52,8 +52,6 @@ async def verify_chain(
         - Reordered events (prev_hash chain break)
     """
     stmt = select(AuditLog).order_by(AuditLog.seq.asc())
-    if tenant_id:
-        stmt = stmt.where(AuditLog.tenant_id == tenant_id)
     if from_seq is not None:
         stmt = stmt.where(AuditLog.seq >= from_seq)
     if to_seq is not None:
@@ -75,6 +73,19 @@ async def verify_chain(
         pred_row = pred.scalar_one_or_none()
         expected_prev = pred_row.hash if pred_row else GENESIS_HASH
 
+    # The writer links events globally. Removing other workspaces before
+    # verification would manufacture gaps and incorrect predecessors.
+    check = _verify_events(events, expected_prev)
+    if tenant_id is None:
+        return check
+    scoped = [event for event in events if event.tenant_id == tenant_id]
+    if check.valid:
+        return VerificationResult(len(scoped), len(scoped), True)
+    # Never expose other tenants' sequence numbers or error details.
+    return VerificationResult(len(scoped), 0, False, reason="Shared audit chain failed verification")
+
+
+def _verify_events(events: list[AuditLog], expected_prev: str) -> VerificationResult:
     errors: list[str] = []
     verified = 0
     prev_seq: int | None = None

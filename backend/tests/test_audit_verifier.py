@@ -205,3 +205,18 @@ def test_truncated_tail_detected():
     assert result.verified_events == 3
     # NOTE: tail truncation is not detectable without a signed checkpoint.
     # This is documented in backend/app/limitations.md as a known gap.
+
+
+def test_interleaved_workspaces_share_links_but_report_private_counts():
+    from app.audit.verifier import verify_chain
+
+    events = _build_chain(4)
+    tenant = uuid.uuid4()
+    events[1].tenant_id = events[3].tenant_id = tenant
+    result = _run(verify_chain(_mock_db(events), tenant_id=tenant))
+    assert result.valid and result.total_events == result.verified_events == 2
+
+    events[2].payload["changed"] = True
+    result = _run(verify_chain(_mock_db(events), tenant_id=tenant))
+    assert not result.valid and result.total_events == 2
+    assert result.broken_at_seq is None and not result.errors
