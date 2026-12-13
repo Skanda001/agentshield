@@ -49,7 +49,7 @@ function Login() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-bg relative">
+    <div className="sign-in min-h-screen flex items-center justify-center bg-bg relative">
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[600px] h-[600px] rounded-full bg-accent/5 blur-[120px]" />
       </div>
@@ -100,7 +100,7 @@ function Login() {
             </button>
           </form>
 
-          {/* Fix #3: Try demo button on login page */}
+          <a className="block text-center text-sm mt-5 text-emerald-300" href="/#run">View recorded demo</a>
           <div className="mt-4 pt-4 border-t border-border">
             <p className="text-xs text-gray-500 text-center mb-3">
               Don't have an API key?

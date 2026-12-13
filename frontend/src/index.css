@@ -121,3 +121,40 @@ body,
     box-shadow: 0 0 25px -5px rgba(245, 158, 11, 0.2);
   }
 }
+.console,.sign-in{background:#091613;color:#edf6f3;font-variant-numeric:tabular-nums}
+.console aside,.console header{background:#0b1d1a;border-color:#234039}
+.console main,.sign-in{background:radial-gradient(ellipse at 80% 0,#14362e,transparent 55%),#091613}
+.console aside nav a{padding:11px 13px;font-size:13px}
+.console aside nav .current,.console aside nav a:hover{background:#193d34;color:#a9f6ce}
+.console aside nav .current svg,.console .text-accent,.sign-in .text-accent{color:#8be3b2}
+.console header{height:62px}
+.console .card,.sign-in .card,.enrollment{border:1px solid #26413b;background:#10231f;border-radius:18px;box-shadow:0 6px 18px #00000010}
+.console .card:hover{border-color:#37594f}
+.console .bg-blue-600,.console .btn-primary,.sign-in .btn-primary{color:#0d3025;background:#9aefbc}
+.console h2{font-size:29px;letter-spacing:-1px;font-weight:600}
+.console .text-gray-500,.console .text-slate-500{color:#9aaea8}
+.console .border-slate-800,.console .border-border{border-color:#29423b}
+.enrollment{margin-bottom:20px;padding:20px 24px}
+.signature,.grants,.enrollment summary{display:flex;align-items:center;gap:14px}
+.signature svg,.signature span{color:#95efb9}
+.signature span{margin-left:auto;font:12px monospace}
+.enrollment h3{font-size:16px;font-weight:600}
+.enrollment p{color:#a7bcb5;font-size:12px;line-height:1.7}
+.enrollment summary{display:grid;grid-template-columns:2fr 1fr 1fr .5fr 18px;cursor:pointer;margin-top:15px;border-top:1px solid #29423b;padding-top:14px;font-size:14px;list-style:none}
+.enrollment summary:hover{color:#95efb9}
+.grants{flex-wrap:wrap;margin-top:12px}
+.grants code{padding:5px 9px;border-radius:7px;color:#9aeec0;background:#193f32;font-size:12px}
+@media(max-width:800px){
+.console{flex-direction:column;height:100dvh}
+.console aside{width:100%;overflow-x:auto}
+.console aside>div:first-child,.console aside nav,.console aside nav>div{display:flex;align-items:center;white-space:nowrap;gap:4px;padding:2px}
+.console aside nav>div,.console aside nav a{margin:0!important}
+.console aside>div:last-child,.console aside nav>div>div:first-child,.console aside>div>a>div:nth-child(2){display:none}
+.console aside nav a{padding:9px}
+.console header{padding:0 12px}
+.console>div{min-height:0}
+.enrollment{padding:15px}
+.enrollment summary{grid-template-columns:1.4fr 1fr 1fr;gap:5px}
+.enrollment summary>div:nth-of-type(4),.enrollment summary svg{display:none}
+.enrollment p{font-size:11px}
+}

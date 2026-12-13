@@ -123,7 +123,7 @@ function Approvals() {
           title={`No ${tab === "all" ? "" : tab} approvals`}
           description={
             tab === "pending"
-              ? 'No actions waiting for review. Click "Run demo" in the top bar to generate some.'
+              ? 'No actions waiting for review.'
               : "Nothing here yet."
           }
         />

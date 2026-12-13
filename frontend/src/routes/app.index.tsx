@@ -1,3 +1,4 @@
+import Enrollment from "@/components/Enrollment";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { ShieldCheck, ShieldX, AlertTriangle, ChevronRight, Sparkles, Terminal, Shield } from "lucide-react";
@@ -78,8 +79,8 @@ function Dashboard() {
   return (
     <>
       <PageHeader
-        title="Dashboard"
-        description="Overview of agent activity and security posture."
+        title="Security overview"
+        description="All decisions in this workspace · refreshed every 3 seconds"
       />
 
       {/* 4 Stat Cards matching the exact Audit Log metrics: Total Calls, Allowed, Escalated (HITL), Blocked */}
@@ -96,7 +97,7 @@ function Dashboard() {
         <StatCard label="Blocked" value={stats.block} color="danger" icon={ShieldX} />
       </div>
 
-      {/* Audit status */}
+      <Enrollment />
       <div className="mb-6">
         <AuditStatusCard />
       </div>
@@ -371,8 +372,7 @@ function Dashboard() {
                     colSpan={6}
                     className="px-5 py-12 text-center text-gray-500"
                   >
-                    No decisions yet. Click{" "}
-                    <b className="text-accent">Run demo</b> in the top bar.
+                    Decisions will appear when a connected agent requests a tool.
                   </td>
                 </tr>
               )}

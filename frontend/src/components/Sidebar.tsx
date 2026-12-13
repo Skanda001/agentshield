@@ -29,7 +29,7 @@ export default function Sidebar() {
   const path = location.pathname;
 
   // Fix #18: Live gateway health check
-  const [isGatewayUp, setIsGatewayUp] = useState<boolean>(true);
+  const [isGatewayUp, setIsGatewayUp] = useState<boolean|null>(null);
   useEffect(() => {
     const check = () =>
       api
@@ -99,7 +99,7 @@ export default function Sidebar() {
                     to={item.to}
                     className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                       isActive
-                        ? "bg-slate-850 text-white font-semibold"
+                        ? "current text-white font-semibold"
                         : "text-slate-400 hover:text-slate-200 hover:bg-slate-850/60"
                     }`}
                   >
@@ -137,7 +137,7 @@ export default function Sidebar() {
               }`}
             />
             <span className="text-slate-300">
-              {isGatewayUp ? "Gateway Active" : "Gateway Down"}
+              {isGatewayUp===null?"Checking…":isGatewayUp ? "Gateway Active" : "Gateway Down"}
             </span>
           </div>
           <span className="text-[10px] text-slate-500 font-mono truncate max-w-[60px]">

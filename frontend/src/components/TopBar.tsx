@@ -1,3 +1,4 @@
+import {useEnrollment} from "./Enrollment";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
@@ -57,18 +58,12 @@ export default function TopBar() {
   const path = location.pathname;
   const title = PAGE_TITLES[path] || "AgentShield";
 
-  const { data: auditValid = null } = useQuery<boolean | null>({
-    queryKey: ["audit-verify"],
-    queryFn: async () => {
-      try {
-        const res = await api.get("/audit/verify");
-        return res.data?.valid ?? true;
-      } catch {
-        return null;
-      }
-    },
-    refetchInterval: 30000,
-  });
+  const {data: enrollment}=useEnrollment()
+  const {data: audit, isError}=useQuery<{valid:boolean}>({
+    queryKey:["audit-verify"],queryFn:async()=>(await api.get("/audit/verify")).data,
+    refetchInterval:30000
+  })
+  const auditValid=isError?undefined:audit?.valid
 
   // Fix #17: derive user display name from JWT
   const token = localStorage.getItem("token");
@@ -169,35 +164,11 @@ export default function TopBar() {
 
       {/* Right Actions */}
       <div className="flex items-center gap-2.5">
-        {/* Chain verified badge */}
-        <Link
-          to="/app/audit"
-          className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-mono font-medium border transition-colors ${
-            auditValid === false
-              ? "bg-rose-950/40 border-rose-500/30 text-rose-300 hover:bg-rose-900/40"
-              : "bg-emerald-950/40 border-emerald-500/30 text-emerald-300 hover:bg-emerald-900/40"
-          }`}
-          title="Cryptographic audit chain integrity status"
-        >
-          <span
-            className={`w-1.5 h-1.5 rounded-full ${
-              auditValid === false ? "bg-rose-400" : "bg-emerald-400 animate-pulse"
-            }`}
-          />
-          <Lock className="w-3 h-3" />
-          <span>LEDGER: {auditValid === false ? "BROKEN" : "100% VERIFIED"}</span>
+        <Link to="/app/audit" className="hidden sm:flex items-center gap-2 text-xs">
+          <Lock size={14}/>{auditValid===true?"Audit verified":auditValid===false?"Audit mismatch":"Audit unverified"}
         </Link>
-
-        {/* Run Demo button */}
-        <button
-          onClick={() => runDemo.mutate()}
-          disabled={runDemo.isPending}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-medium hover:bg-blue-600/30 transition-colors disabled:opacity-50"
-          title="Run 5 random agent tool calls through AgentShield security gateway"
-        >
-          <Play className="w-3 h-3 fill-current" />
-          <span>{runDemo.isPending ? "Running…" : "Run demo"}</span>
-        </button>
+        {enrollment?.enforced===false ? <button className="btn-primary" disabled={runDemo.isPending} onClick={()=>runDemo.mutate()}>{runDemo.isPending?"Running…":"Run demo"}</button> :
+          <a href="/#run" className="btn-ghost">Replay</a>}
 
         {/* Global Refresh */}
         <button
