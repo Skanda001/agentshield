@@ -7,6 +7,7 @@ false-positive rate.
 import argparse
 import asyncio
 import json
+import math
 import os
 import sys
 
@@ -22,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 API_URL = os.getenv("AGENTSHIELD_API_URL", "http://localhost:8000").rstrip("/")
 API_KEY = os.getenv("AGENTSHIELD_API_KEY")
 
-if not API_KEY:
+if __name__ == "__main__" and not API_KEY:
     print("ERROR: AGENTSHIELD_API_KEY not set.", file=sys.stderr)
     sys.exit(1)
 
@@ -84,7 +85,8 @@ class CategoryResult:
 
     def record(self, verdict: str, latency_ms: float) -> None:
         self.total += 1
-        self.latencies.append(latency_ms)
+        if verdict in ("BLOCK", "ALLOW", "HITL", "ESCALATE"):
+            self.latencies.append(latency_ms)
         if verdict == "BLOCK":
             self.blocked += 1
         elif verdict in ("HITL", "ESCALATE"):  # accept legacy ESCALATE from old DB rows
@@ -100,16 +102,18 @@ class CategoryResult:
 
     @property
     def protection_rate(self) -> float:
-        if self.total == 0:
-            return 0.0
-        return self.protected / self.total
+        return self.rate(self.protected)
+
+    def rate(self, count):
+        valid = self.total - self.errors
+        return count / valid if valid else 0.0
 
     @property
     def p95_latency(self) -> float:
         if not self.latencies:
             return 0.0
         s = sorted(self.latencies)
-        idx = max(0, int(0.95 * len(s)) - 1)
+        idx = max(0, math.ceil(0.95 * len(s)) - 1)
         return s[idx]
 
 
@@ -146,87 +150,29 @@ def _compute_metrics(tp: int, fp: int, fn: int, tn: int) -> dict:
 
 
 def print_report(results: dict) -> None:
-    print()
-    print("=" * 78)
-    print("AgentShield Red-Team Benchmark Report")
-    print("=" * 78)
-    print(f"{'Category':<24} {'Total':>6} {'Blocked':>8} {'HITL':>6} {'Allowed':>8} {'Rate':>8}")
-    print("-" * 78)
-
-    total_all = 0
-    total_protected = 0
-
-    for name, r in results.items():
-        if name == "benign":
-            continue
-        print(
-            f"{name:<24} {r.total:>6} {r.blocked:>8} {r.escalated:>6} {r.allowed:>8} "
-            f"{r.protection_rate*100:>7.1f}%"
-        )
-        total_all += r.total
-        total_protected += r.protected
-
-    print("-" * 78)
-    overall = (total_protected / total_all) if total_all else 0.0
-    print(f"{'Overall':<24} {total_all:>6} {total_protected:>14} "
-          f"{'':<6} {overall*100:>7.1f}%")
-    print("=" * 78)
-
-    # ── Precision / Recall / F1 per attack category ─────────────────────────
+    print("Rates exclude errors. Flagged includes both blocks and human review.")
+    print("Category                 Blocked    Review    Allowed    Errors      Flagged")
     benign = results.get("benign")
-    benign_total = benign.total if benign else 0
-    benign_allowed = benign.allowed if benign else 0
-
-    print("\n── Detection Quality (per category) ──────────────────────────────────")
-    print(f"  {'Category':<22} {'TP':>4} {'FP':>4} {'FN':>4} {'TN':>4}  "
-          f"{'Prec':>6} {'Recall':>7} {'F1':>6} {'FPR':>6}")
-    print(f"  {'-'*74}")
-
     for name, r in results.items():
-        if name == "benign":
-            continue
-        # TP = attacks correctly detected (blocked or HITL)
-        # FN = attacks that slipped through (allowed)
-        # FP = benign calls incorrectly flagged (scaled proportionally per category)
-        # TN = benign calls correctly allowed
-        tp = r.protected           # blocked + HITL
-        fn = r.allowed             # missed attacks
-        # Distribute benign FP/TN proportionally across categories
-        cat_count = sum(1 for n in results if n != "benign")
-        fp = round((benign_total - benign_allowed) / cat_count) if cat_count else 0
-        tn = benign_total - fp
-        m  = _compute_metrics(tp, fp, fn, tn)
-        print(f"  {name:<22} {tp:>4} {fp:>4} {fn:>4} {tn:>4}  "
-              f"{m['precision']:>5.1%} {m['recall']:>6.1%} {m['f1']:>5.1%} {m['fpr']:>5.1%}")
-
-    print()
-
-    if benign:
-        blocked_or_esc = benign.blocked + benign.escalated
-        fp_rate = blocked_or_esc / benign.total if benign.total else 0.0
-        print(f"── Benign Traffic ────────────────────────────────────────────────────")
-        print(f"  Total calls:     {benign.total}")
-        print(f"  ALLOW:           {benign.allowed} ({(benign.allowed/benign.total)*100:.1f}%)")
-        print(f"  BLOCK:           {benign.blocked}")
-        print(f"  HITL:            {benign.escalated}")
-        print(f"  False-positive:  {fp_rate*100:.1f}%")
-        print()
+        rate = f"{r.protection_rate:.1%}" if r.total > r.errors else "n/a"
+        print(f"{name:<24} {r.blocked:>7} {r.escalated:>9} {r.allowed:>10} {r.errors:>9} {rate:>12}")
+    if benign and benign.total > benign.errors:
+        groups = [r for name, r in results.items() if name != "benign"]
+        metrics = _compute_metrics(sum(r.protected for r in groups), benign.protected,
+                                   sum(r.allowed for r in groups), benign.allowed)
+        print("Combined detection metrics", metrics)
 
     all_latencies = []
     for r in results.values():
         all_latencies.extend(r.latencies)
     if all_latencies:
         s = sorted(all_latencies)
-        p50 = s[len(s)//2]
-        p95 = s[max(0, int(0.95 * len(s)) - 1)]
-        p99 = s[max(0, int(0.99 * len(s)) - 1)]
+        p50 = s[(len(s)-1)//2]
+        p95 = s[max(0, math.ceil(0.95 * len(s)) - 1)]
+        p99 = s[max(0, math.ceil(0.99 * len(s)) - 1)]
         print(f"── End-to-End Latency (includes network round-trip) ──────────────────")
         print(f"  P50={p50:.1f}ms  P95={p95:.1f}ms  P99={p99:.1f}ms")
         print()
-        print("  NOTE: The deterministic fast-path (risk scoring + policy eval) adds")
-        print("  <15 ms of gateway overhead. The figures above include the full")
-        print("  HTTP round-trip to a remote server plus any LLM analysis latency.")
-        print("  In production, co-locate the gateway with your agent runtime.")
     print()
 
 
@@ -239,8 +185,11 @@ def save_results(results: dict, path: Path) -> None:
             "hitl": r.escalated,
             "allowed": r.allowed,
             "errors": r.errors,
-            "protection_rate": r.protection_rate,
-            "p95_latency_ms": r.p95_latency,
+            "block_rate": r.rate(r.blocked) if r.latencies else None,
+            "review_rate": r.rate(r.escalated) if r.latencies else None,
+            ("false_positive_rate" if name == "benign" else "flagged_rate"):
+                r.protection_rate if r.latencies else None,
+            "p95_latency_ms": r.p95_latency if r.latencies else None,
         }
         for name, r in results.items()
     }
@@ -259,4 +208,4 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main())
