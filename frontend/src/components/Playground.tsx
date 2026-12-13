@@ -6,6 +6,11 @@ type Run = {
   id: string;
   message: string;
   stage: string;
+  sandbox: boolean;
+  reply?: string;
+  output?: string;
+  awaiting_review?: boolean;
+  resume_verdict?: string;
   review?: string;
   tool?: string;
   reason?: string;
@@ -25,6 +30,8 @@ export function Playground({
 }: {
   agent: { name: string; id: string; scopes: string[] };
 }) {
+  const [sandbox, setSandbox] = useState(false);
+  const [mode, setMode] = useState("Sample");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -44,7 +51,7 @@ export function Playground({
   const review =
     run?.review === "denied"
       ? "Rejected"
-      : run?.review === "approved"
+      : run?.review === "approved" || run?.review === "used"
         ? "Approved"
         : run?.review === "pending"
           ? ""
@@ -52,13 +59,16 @@ export function Playground({
 
   const online = state.data?.online && !state.isError;
   const waiting = run?.stage === "Waiting for agent";
+  const reviewing =
+    run?.awaiting_review &&
+    ["pending", "approved", "used"].includes(run.review || "");
   async function submit(approved?: boolean) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
       if (approved === undefined) {
-        const { data } = await api.post(path, { message: prompt });
+        const { data } = await api.post(path, { message: prompt, sandbox });
         setStarted(data.id);
       } else {
         await api.post("/approvals/" + d?.approval_id + "/decide", {
@@ -115,9 +125,56 @@ export function Playground({
             prompted. Keep the terminal open.
           </li>
         </ol>
-        <pre className="overflow-auto bg-black/40 p-3 rounded-lg">
-          python connect_agent.py "{API_URL}"
-        </pre>
+        <div className="flex flex-wrap gap-2 my-3">
+          {["Sample", "AI chat", "LangChain", "CrewAI", "MCP"].map((m) => (
+            <button
+              key={m}
+              className={mode === m ? "btn-primary" : "btn-ghost"}
+              onClick={() => setMode(m)}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+        {mode === "AI chat" && (
+          <p>
+            Install langchain-groq. Set GROQ_API_KEY and GROQ_MODEL locally.
+            Groq receives your prompts and up to four previous turns. Restart to
+            clear memory.
+          </p>
+        )}
+        {mode === "MCP" && (
+          <p>
+            <a className="underline" href="/planner_server.py" download>
+              Download sample planner_server.py
+            </a>{" "}
+            beside the connector. Install mcp and use a trusted Python stdio
+            server with a plan_action tool that returns JSON.
+          </p>
+        )}
+        {["LangChain", "CrewAI"].includes(mode) ? (
+          <>
+            <p>
+              Import your planning-only{" "}
+              {mode === "CrewAI"
+                ? "crew with no tools or delegation"
+                : "model or Runnable"}{" "}
+              in a script beside the connector. Return one proposal per prompt.
+            </p>
+            <pre className="overflow-auto bg-black/40 p-3 rounded-lg">{`from connect_agent import serve, ${mode.toLowerCase()}
+from my_agent import planner
+serve("${API_URL}", ${mode.toLowerCase()}(planner))`}</pre>
+          </>
+        ) : (
+          <pre className="overflow-auto bg-black/40 p-3 rounded-lg">
+            python connect_agent.py "{API_URL}"
+            {mode === "AI chat"
+              ? " --chat"
+              : mode === "MCP"
+                ? " --mcp planner_server.py"
+                : ""}
+          </pre>
+        )}
       </details>
       <p className="text-slate-400">
         Use sample data only. Prompts go to your connector. Decisions and
@@ -133,6 +190,21 @@ export function Playground({
           ),
         )}
       </div>
+      <label className="flex items-start gap-3 rounded-lg border border-slate-700 p-3">
+        <input
+          type="checkbox"
+          checked={sandbox}
+          onChange={(e) => setSandbox(e.target.checked)}
+        />
+        <span>
+          Run sandbox tools
+          <div className="text-xs text-slate-400">
+            Read fictional order 101 or refund ₹500 to its original card after
+            approval. All other tools stay in dry run. Keep the connector online
+            through review.
+          </div>
+        </span>
+      </label>
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -150,9 +222,13 @@ export function Playground({
         />
         <button
           className="btn-primary"
-          disabled={!online || busy || waiting || !prompt.trim()}
+          disabled={!online || busy || waiting || reviewing || !prompt.trim()}
         >
-          {waiting ? "Waiting for proposal…" : "Run test"}
+          {waiting
+            ? "Waiting for proposal…"
+            : reviewing
+              ? "Review in progress"
+              : "Run test"}
         </button>
       </form>
       {error && (
@@ -164,6 +240,7 @@ export function Playground({
         {run ? (
           <div className="rounded-xl bg-slate-950 p-4 space-y-2 break-words">
             <p className="text-slate-400">Latest test · {run.message}</p>
+            {run.reply && <p>Planner · {run.reply}</p>}
             {d ? (
               <>
                 <strong
@@ -206,8 +283,22 @@ export function Playground({
                       </button>
                     </div>
                   ))}
+                {run.resume_verdict && (
+                  <p>After review · {run.resume_verdict}</p>
+                )}
+                {run.output && (
+                  <p className="rounded-lg bg-emerald-950 text-emerald-200 p-3">
+                    {run.output}
+                  </p>
+                )}
                 <p className="text-xs text-slate-400">
-                  Dry run · No tool executed · {d.decision_id}
+                  {run.sandbox ? "Sandbox" : "Dry run"} ·{" "}
+                  {run.output
+                    ? "Executed"
+                    : run.awaiting_review && run.review === "approved"
+                      ? "Waiting for connector"
+                      : "No tool executed"}{" "}
+                  · {d.decision_id}
                 </p>
               </>
             ) : (
