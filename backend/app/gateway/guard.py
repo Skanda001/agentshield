@@ -4,6 +4,7 @@ from fastapi import HTTPException
 
 from app.core.rate_limit import _get_redis
 from app.gateway.identity import Denied, profile, verify
+from app.gateway.registry import resolve
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,7 @@ async def authorize(request, agent, payload):
             return
         redis = await _get_redis()
         await verify(item, request.headers, await request.body(), scope, redis)
+        return resolve(item, payload, agent.scopes)
     except Denied as exc:
         logger.warning("Decision rejected for %s: %s", scope, exc)
         raise HTTPException(status_code=403, detail=str(exc)) from exc
