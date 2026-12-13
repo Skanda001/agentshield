@@ -147,3 +147,53 @@ async def suspend(
         return await registry.suspend_agent(db, agent_id=agent_id)
     except registry.RegistryError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.get("/agents/security/overview")
+async def overview(db: AsyncSession = Depends(get_db), agent=Depends(get_current_agent)):
+    """Return only the caller's tenant metadata. Never return signing material."""
+    import json
+    import os
+    import time
+    from pathlib import Path
+
+    from app.core.rate_limit import _get_redis
+
+    path = os.getenv("AGENTSHIELD_PROFILES")
+    profiles = {}
+    if path:
+        try:
+            profiles = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(503, "Enrollment file unavailable") from exc
+    agents = await registry.list_agents(db, agent.tenant_id)
+    data = []
+    for member in agents:
+        item = profiles.get(f"{agent.tenant_id}/{member.id}")
+        if not item:
+            continue
+        data.append((member, item))
+    states = [None] * len(data)
+    available = True
+    if data:
+        try:
+            redis = await _get_redis()
+            states = await redis.mget([f"shield:activity:{agent.tenant_id}:{m.id}" for m, _ in data])
+        except Exception:
+            available = False
+    rows = []
+    now = time.time()
+    for (member, item), raw in zip(data, states, strict=True):
+        state = json.loads(raw or "{}")
+        usage = state.get("usage", {})
+        window = state.get("activity", {})
+        rows.append({
+            "name": member.name, "status": member.status,
+            "configured": len(os.getenv(item["secret_env"], "").encode()) >= 32,
+            "tools": [name for name, rule in item["tools"].items() if rule["scope"] in member.scopes],
+            "units": usage["used"] if usage.get("day") == int(now // 86400) else 0,
+            "budget": item["limits"]["daily_units"],
+            "points": window["risk"] if window.get("expires", 0) > now else 0,
+            "samples": usage.get("samples", 0),
+        })
+    return {"enforced": bool(path), "available": available, "agents": rows}
