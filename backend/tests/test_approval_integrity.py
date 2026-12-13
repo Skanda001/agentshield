@@ -140,6 +140,7 @@ async def test_tampered_approval_arguments_rejected():
     )
 
     mock_db = AsyncMock()
+    mock_db.add = MagicMock()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = approval
     mock_db.execute.return_value = mock_result
@@ -183,6 +184,7 @@ async def test_single_use_approval_enforced():
     )
 
     mock_db = AsyncMock()
+    mock_db.add = MagicMock()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = approval
     mock_db.execute.return_value = mock_result
@@ -225,6 +227,7 @@ async def test_expired_approval_rejected():
     )
 
     mock_db = AsyncMock()
+    mock_db.add = MagicMock()
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = approval
     mock_db.execute.return_value = mock_result
