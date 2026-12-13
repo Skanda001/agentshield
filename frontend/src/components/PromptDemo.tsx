@@ -101,14 +101,36 @@ function localCheck(tool: Tool): Decision {
   };
 }
 
-export function PromptDemo({ offline = false }: { offline?: boolean }) {
+export type DemoEntry = Decision & {
+  message: string;
+  tool: Tool;
+  id: number;
+  review?: string;
+};
+export function PromptDemo({
+  offline = false,
+  session,
+}: {
+  offline?: boolean;
+  session?: {
+    record: (entry: DemoEntry) => void;
+    latest?: DemoEntry;
+    decide: (id: number, review: string) => void;
+  };
+}) {
   const [message, setMessage] = useState("");
   const [result, setResult] = useState<Decision>();
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState("");
+  const seq = useRef(0);
   const tool = propose(message);
-  const decision = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(false);
+  const reviewed = session && !draft ? session.latest?.review : review;
+  function resolveReview(choice: string) {
+    if (session) session.decide(seq.current, choice);
+    else setReview(choice);
+  }
+  const decision = useRef<HTMLDivElement>(null);
   function edit(value: string) {
     setMessage(value);
     setResult(value.trim() ? localCheck(propose(value)) : undefined);
@@ -127,7 +149,16 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
     }
     setResult(undefined);
     setReview("");
-    if (offline) return setResult(localCheck(action));
+    function finish(outcome: Decision) {
+      setResult(outcome);
+      session?.record({
+        ...outcome,
+        id: ++seq.current,
+        message: text,
+        tool: action,
+      });
+    }
+    if (offline) return finish(localCheck(action));
     setBusy(true);
     try {
       const base = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -150,9 +181,9 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
         !data.reasons.every((r: unknown) => typeof r === "string")
       )
         throw new Error("Invalid preview");
-      setResult(data);
+      finish(data);
     } catch {
-      setResult(localCheck(action));
+      finish(localCheck(action));
     } finally {
       setBusy(false);
     }
@@ -280,14 +311,14 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
               {result.reasons.map((r, i) => (
                 <div key={i}>{r}</div>
               ))}
-              {result.verdict === "HITL" && (
+              {result.verdict === "HITL" && !(session && draft) && (
                 <div className="reviewer">
                   <small>REVIEWER VIEW · SIMULATION</small>
                   <blockquote>{message}</blockquote>
-                  {review ? (
+                  {reviewed ? (
                     <b>
-                      {review} by reviewer.{" "}
-                      {review === "Approved"
+                      {reviewed} by reviewer.{" "}
+                      {reviewed === "Approved"
                         ? "The agent could continue."
                         : "The action stays blocked."}
                     </b>
@@ -296,10 +327,12 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
                       <p>
                         Awaiting approval for <code>{tool}</code>
                       </p>
-                      <button onClick={() => setReview("Approved")}>
+                      <button onClick={() => resolveReview("Approved")}>
                         Approve
                       </button>
-                      <button onClick={() => setReview("Denied")}>Deny</button>
+                      <button onClick={() => resolveReview("Denied")}>
+                        Deny
+                      </button>
                     </>
                   )}
                 </div>

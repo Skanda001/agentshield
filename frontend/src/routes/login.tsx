@@ -11,8 +11,7 @@ function Login() {
   const [apiKey, setApiKey] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [demoLoading, setDemoLoading] = useState(false);
-  const { login, tryDemo } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
 
   async function submit(e: React.FormEvent) {
@@ -26,25 +25,6 @@ function Login() {
       setError(err?.response?.data?.detail || "Invalid API key");
     } finally {
       setLoading(false);
-    }
-  }
-
-  // Fix #3: Try demo from login page
-  async function handleTryDemo() {
-    setError("");
-    setDemoLoading(true);
-    try {
-      await tryDemo();
-      navigate({ to: "/app" });
-    } catch (err: any) {
-      const detail = err?.response?.data?.detail;
-      setError(
-        typeof detail === "string"
-          ? detail
-          : err?.message || "Demo setup failed. Please try again."
-      );
-    } finally {
-      setDemoLoading(false);
     }
   }
 
@@ -105,13 +85,9 @@ function Login() {
             <p className="text-xs text-gray-500 text-center mb-3">
               Don't have an API key?
             </p>
-            <button
-              onClick={handleTryDemo}
-              disabled={demoLoading}
-              className="btn-ghost w-full py-2.5 text-sm"
-            >
-              {demoLoading ? "Setting up demo…" : "Open sample dashboard"}
-            </button>
+            <a href="/?demo=dashboard" className="btn-ghost w-full py-2.5 text-sm flex justify-center">
+              Open sample dashboard
+            </a>
           </div>
         </div>
       </div>
