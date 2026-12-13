@@ -3,7 +3,7 @@
 Returns a score 0.0 - 1.0 for how suspicious the text looks, plus the
 list of matched patterns. Deterministic and explainable.
 
-v2 (later) may add an ML classifier. This file stays as the fast path.
+Optional offline-trained text weights complement the default phrase rules.
 
 Unicode normalization
 ---------------------
@@ -14,6 +14,8 @@ inserting homoglyphs, zero-width joiners, or decomposed code points.
 import re
 import unicodedata
 from dataclasses import dataclass
+
+from app.detection.injection.context import classify
 
 # Each entry: (label, regex, weight). Weights sum into the final score
 # after being capped at 1.0. Chosen so that any single strong match
@@ -120,5 +122,9 @@ def detect(arguments: dict) -> InjectionResult:
                 end = min(len(text), m.end() + 20)
                 first_snippet = text[start:end]
 
+    label = classify(text)
+    if label:
+        matched.append(label)
+        total = max(total, 0.60)
     score = min(1.0, total)
     return InjectionResult(score=score, matched=matched, snippet=first_snippet)
