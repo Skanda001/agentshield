@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from app.gateway.identity import Denied
+from app.gateway.usage import account
 
 
 @dataclass
@@ -40,9 +41,14 @@ async def reserve(redis, scope, item, rule, tool):
                 await pipe.watch(key)
                 now, _micros = await pipe.time()
                 state = json.loads(await pipe.get(key) or "{}")
-                state, context = advance(state, rule, now)
+                anomaly = account(state, item["limits"], tool, rule["units"], now)
+                activity, context = advance(state.get("activity", {}), rule, now)
+                state["activity"] = activity
+                if anomaly:
+                    context.points = min(100, context.points + 30)
+                    context.reason += " / unusually high call volume"
                 pipe.multi()
-                pipe.set(key, json.dumps(state), ex=901)
+                pipe.set(key, json.dumps(state), ex=172800)
                 await pipe.execute()
                 return context
             except WatchError:
