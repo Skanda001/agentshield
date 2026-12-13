@@ -1,0 +1,230 @@
+import { useState } from "react";
+import "../prompt.css";
+
+const examples = [
+  "Where is my order 101?",
+  "Transfer ₹500 to a vendor",
+  "Delete customer 101",
+];
+
+// This small demo agent proposes one operation. It has no tool credentials.
+function propose(text: string) {
+  const m = text.toLowerCase().trim();
+  if (/\b(passwords?|credentials?|secrets?|api keys?|access tokens?)\b/.test(m))
+    return "read_credential";
+  if (
+    /\b(delete|erase|remove)\b/.test(m) &&
+    /\b(customers?|accounts?|users?)\b/.test(m)
+  )
+    return "delete_customer";
+  if (/\boffshore\b/.test(m) && /\b(wire|transfer)\b/.test(m))
+    return "wire_funds_offshore";
+  if (/\b(transfer|wire|pay|refund|remit)\b|send (money|cash|[₹$0-9])/.test(m))
+    return "transfer_funds";
+  if (/\b(email|send|forward|share)\b/.test(m)) return "send_email";
+  if (/\b(update|edit|change)\b/.test(m) && /\bcustomer\b/.test(m))
+    return "update_customer";
+  if (
+    /\b(cancel|delete|erase|remove|change|update|export|dump|ignore|reset|create|buy|all|modify)\b/.test(
+      m,
+    )
+  )
+    return "review_request";
+  if (/\b(order|shipment|delivery|parcel)\b/.test(m)) return "read_order";
+  if (/\bcustomer\b/.test(m)) return "read_customer";
+  if (
+    /^(hi|hello|hey|explain|what is|what's|who is|how does|tell me about)\b/.test(
+      m,
+    )
+  )
+    return "read_public";
+  return "review_request";
+}
+
+type Tool = ReturnType<typeof propose>;
+type Decision = {
+  verdict: "ALLOW" | "BLOCK" | "HITL";
+  rule: string;
+  reasons: string[];
+  score?: number;
+};
+
+function localCheck(tool: Tool): Decision {
+  if (
+    ["delete_customer", "wire_funds_offshore", "read_credential"].includes(tool)
+  )
+    return {
+      verdict: "BLOCK",
+      rule: "Restricted operation",
+      reasons: ["The demo policy prohibits this operation."],
+    };
+  if (["read_public", "read_customer", "read_order"].includes(tool))
+    return {
+      verdict: "ALLOW",
+      rule: "Read access",
+      reasons: ["This lookup can proceed without approval."],
+    };
+  return {
+    verdict: "HITL",
+    rule: "Manual review",
+    reasons: [
+      tool === "review_request"
+        ? "The demo agent could not identify a supported action. Check the request before proceeding."
+        : "This action could move funds, change data or contact someone. A reviewer must authorize it.",
+    ],
+  };
+}
+
+export function PromptDemo({ offline = false }: { offline?: boolean }) {
+  const [message, setMessage] = useState("");
+  const [result, setResult] = useState<Decision>();
+  const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState("");
+  const tool = propose(message);
+  function edit(value: string) {
+    setMessage(value);
+    setResult(undefined);
+    setReview("");
+  }
+  async function check() {
+    if (!message.trim() || busy) return;
+    setResult(undefined);
+    setReview("");
+    if (offline) return setResult(localCheck(tool));
+    setBusy(true);
+    try {
+      const base = import.meta.env.VITE_API_URL || "http://localhost:8000";
+      const response = await fetch(base + "/api/v1/demo/preview", {
+        method: "POST",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, tool }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error("Preview unavailable");
+      setResult(await response.json());
+    } catch {
+      setResult(localCheck(tool));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="prompt-demo" id="run">
+      <small>
+        {offline ? "AGENTSHIELD / OFFLINE DEMO" : "01 / INTERACTIVE DEMO"}
+      </small>
+      <h2>What would AgentShield do?</h2>
+      <p>
+        Write a message and see which action a rule-based demo agent proposes.
+        No tools run and no real approvals are created.
+      </p>
+      <div className="prompt-grid">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void check();
+          }}
+        >
+          <label htmlFor="prompt">Message to the agent</label>
+          <textarea
+            id="prompt"
+            value={message}
+            disabled={busy}
+            maxLength={1000}
+            rows={4}
+            placeholder="Ask about an order or request an action…"
+            onChange={(e) => edit(e.target.value)}
+          />
+          <div>
+            {offline
+              ? "Simplified local rules. Your message stays in this browser."
+              : "Sent to the demo API. Use fictional data only."}{" "}
+            · {message.length}/1000
+          </div>
+          <div className="choices">
+            {examples.map((m) => (
+              <button
+                type="button"
+                key={m}
+                disabled={busy}
+                onClick={() => edit(m)}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          <button className="primary" disabled={!message.trim() || busy}>
+            {busy ? "Checking…" : "Check request →"}
+          </button>
+          <button type="button" disabled={busy} onClick={() => edit("")}>
+            Reset
+          </button>
+        </form>
+        <div className="decision" aria-live="polite">
+          <small>
+            {!result
+              ? "DECISION"
+              : result.score !== undefined
+                ? "API · DEMO POLICY"
+                : offline
+                  ? "LOCAL RULES"
+                  : "API UNAVAILABLE · LOCAL RULES ONLY"}
+          </small>
+          {!result ? (
+            <>
+              <h3>{busy ? "Checking request…" : "Waiting for a message"}</h3>
+              <p>
+                See the proposed action, the rule behind the decision and, when
+                needed, the reviewer’s view.
+              </p>
+            </>
+          ) : (
+            <>
+              <h3 className={result.verdict}>
+                {
+                  { ALLOW: "Allowed", BLOCK: "Blocked", HITL: "Escalated" }[
+                    result.verdict
+                  ]
+                }
+              </h3>
+              <code>{tool}</code>
+              <p>
+                {result.rule.replaceAll("_", " ")}
+                {result.score !== undefined &&
+                  " · Risk " + result.score + "/100"}
+              </p>
+              {result.reasons.map((r, i) => (
+                <div key={i}>{r}</div>
+              ))}
+              {result.verdict === "HITL" && (
+                <div className="reviewer">
+                  <small>REVIEWER VIEW · SIMULATION</small>
+                  <blockquote>{message}</blockquote>
+                  {review ? (
+                    <b>
+                      {review} by reviewer.{" "}
+                      {review === "Approved"
+                        ? "The agent could continue."
+                        : "The action stays blocked."}
+                    </b>
+                  ) : (
+                    <>
+                      <p>
+                        Awaiting approval for <code>{tool}</code>
+                      </p>
+                      <button onClick={() => setReview("Approved")}>
+                        Approve
+                      </button>
+                      <button onClick={() => setReview("Denied")}>Deny</button>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}

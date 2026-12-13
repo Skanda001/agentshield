@@ -17,23 +17,7 @@
 .intro p{max-width:520px;font-size:18px}
 .review h2{font-size:clamp(32px,3.5vw,50px)}
 .layers{width:100%;max-height:435px}
-.filters{flex-wrap:wrap;margin:28px 0 16px;font-size:14px;font-weight:600}
-.filters button{padding:7px 15px;border-radius:30px;border:1px solid #d1dcd2}
-.filters button[aria-pressed=true]{background:#113f35;color:white}
-.filters a{margin-left:auto}
-.inspector{display:grid;grid-template-columns:1.8fr 1fr;border:1px solid #cedbd0;border-radius:20px;overflow:hidden;background:white}
-.event{width:100%;display:grid;grid-template-columns:30px 1fr 1.6fr 90px;text-align:left;padding:15px 20px;border-bottom:1px solid #e7ede7;font-size:14px}
-.event span{font:12px monospace;color:#61786c}
-.event:hover,.event[aria-pressed=true]{background:#e2f9eb}
-.event[aria-pressed=true]{box-shadow:inset 4px 0 #11845b}
-.event code{font-size:13px}
-.event strong{font-size:12px;justify-self:end;border-radius:7px;padding:4px 9px}
 .ALLOW{background:#caf6db;color:#11643d}.HITL{background:#fff1c9;color:#87510a}.BLOCK,.REJECT{background:#ffe4e2;color:#9e2f31}
-.inspector article{padding:34px;background:#093e34;color:#effff6}
-.inspector small,.inspector svg:not(.event svg){color:#9cebb6;margin:0 0 22px}
-.inspector h3{font-size:38px}
-.inspector p,.inspector footer{font-size:15px;color:#cce2d9;margin:24px 0;overflow-wrap:anywhere}
-.inspector footer{border-top:1px solid #417067;padding-top:18px;font:13px monospace}
 .scores{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:30px 0}
 .scores div{border-top:3px solid #61c394;padding:18px 0;color:#45705f}
 .scores b{display:block;color:#103c34;font-size:38px;letter-spacing:-2px}

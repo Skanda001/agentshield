@@ -100,7 +100,7 @@ function Login() {
             </button>
           </form>
 
-          <a className="block text-center text-sm mt-5 text-emerald-300" href="/#run">View recorded demo</a>
+          <a className="block text-center text-sm mt-5 text-emerald-300" href="/#run">Try a prompt</a>
           <div className="mt-4 pt-4 border-t border-border">
             <p className="text-xs text-gray-500 text-center mb-3">
               Don't have an API key?
@@ -110,7 +110,7 @@ function Login() {
               disabled={demoLoading}
               className="btn-ghost w-full py-2.5 text-sm"
             >
-              {demoLoading ? "Setting up demo…" : "Try Demo — No signup needed"}
+              {demoLoading ? "Setting up demo…" : "Open sample dashboard"}
             </button>
           </div>
         </div>
