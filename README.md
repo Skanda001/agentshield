@@ -1,5 +1,7 @@
 # AgentShield 🛡️
 
+[Five-phase rollout guide](backend/ROLLOUT.md) and [example agent profiles](backend/profiles.example.json) cover SDK migration, signed requests, permissions, quotas and audit checkpoints.
+
 > **Zero-Trust Security Gateway, Firewall, and Cryptographic Audit Plane for Autonomous AI Agents.**
 
 [![Live Demo](https://img.shields.io/badge/Live%20Dashboard-Vercel-black?style=flat&logo=vercel)](https://agentshield-eight.vercel.app)

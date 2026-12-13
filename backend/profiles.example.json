@@ -1,0 +1,19 @@
+{
+  "TENANT_UUID/AGENT_UUID": {
+    "secret_env": "ORDER_AGENT_SIGNING_KEY",
+    "limits": {"calls_per_minute": 30, "consecutive": 10, "daily_units": 500},
+    "tools": {
+      "read_order": {
+        "scope": "read:order", "resource": "order", "classification": "restricted",
+        "allowed": ["order_id"], "required": ["order_id"],
+        "kind": "sensitive_read", "points": 2, "units": 1
+      },
+      "send_report": {
+        "scope": "send:report", "resource": "report", "classification": "restricted",
+        "allowed": ["channel", "body"], "required": ["channel", "body"],
+        "values": {"channel": ["internal"]},
+        "kind": "outbound", "points": 5, "units": 4
+      }
+    }
+  }
+}
