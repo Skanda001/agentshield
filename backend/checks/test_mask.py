@@ -26,3 +26,19 @@ class MaskTest(unittest.TestCase):
         data["masked_arguments"] = None
         with self.assertRaises(ShieldError):
             send("private")
+
+    def test_explicit_refusal_always_stops_execution(self):
+        from unittest.mock import patch
+        from shield.client import ShieldClient
+        from shield.exceptions import ShieldBlocked
+
+        client = ShieldClient(api_key="test")
+        client._cached_token = "test"
+
+        @protect(client=client, fail_closed=False)
+        def send(text):
+            self.fail("Refused tool ran")
+
+        with patch("shield.client.httpx.post", return_value=SimpleNamespace(status_code=403)):
+            with self.assertRaises(ShieldBlocked):
+                send("private")

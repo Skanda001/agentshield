@@ -28,9 +28,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_agent, get_db, get_optional_agent
-from app.core.security import decode_agent_token
+from app.core.security import decode_agent_token, matches_agent
 from app.db.models.agent import Agent
 from app.db.models.approval import Approval
+from app.db.session import AsyncSessionLocal
 from app.demo.bus import bus
 from app.services import approval_service as svc
 
@@ -554,6 +555,12 @@ async def demo_ws(
         await websocket.close(code=4401, reason="invalid token")
         return
 
+    async with AsyncSessionLocal() as db:
+        principal = await db.get(Agent, payload.get("sub"))
+        if (not principal or not principal.is_active or principal.status != "active"
+                or not matches_agent(payload, principal)):
+            await websocket.close(code=4401, reason="inactive session")
+            return
     await websocket.accept()
 
     q = await bus.subscribe(run_id)

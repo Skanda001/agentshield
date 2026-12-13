@@ -140,8 +140,10 @@ def protect(
                     resource_type=resource_type,
                     data_classification=data_classification,
                 )
+            except ShieldBlocked:
+                raise
             except ShieldError as e:
-                if effective_fail_closed:
+                if effective_fail_closed or os.getenv("AGENTSHIELD_SIGNING_SECRET"):
                     # Fail-closed: do NOT run the tool. Re-raise so callers know.
                     logger.error(
                         "[shield] %s → gateway error (fail-closed): %s",

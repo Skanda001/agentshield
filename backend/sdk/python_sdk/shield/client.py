@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 import httpx
 
-from shield.exceptions import ShieldConfigError, ShieldError
+from shield.exceptions import ShieldBlocked, ShieldConfigError, ShieldError
 from shield.models import Decision
 
 
@@ -62,7 +62,7 @@ class ShieldClient:
             raise ShieldError(f"Failed to reach AgentShield at {url}: {e}") from e
 
         if r.status_code != 200:
-            raise ShieldError(f"Token exchange failed: {r.status_code} {r.text}")
+            raise ShieldBlocked(f"Token exchange refused (HTTP {r.status_code})")
 
         token = r.json().get("access_token")
         if not token:
@@ -114,7 +114,7 @@ class ShieldClient:
             r = self._post_decision(url, body)
 
         if r.status_code != 200:
-            raise ShieldError(f"Decision request failed: {r.status_code} {r.text}")
+            raise ShieldBlocked(f"Decision refused (HTTP {r.status_code})", tool=tool)
 
         return Decision.from_dict(r.json())
 
