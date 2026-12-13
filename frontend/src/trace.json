@@ -1,0 +1,58 @@
+[
+  {
+    "agent": "Support",
+    "tool": "read_order",
+    "result": "REJECT",
+    "reason": "Unsigned control \u00b7 HTTP 403",
+    "ms": 20.64
+  },
+  {
+    "agent": "Support",
+    "tool": "read_order",
+    "result": "ALLOW",
+    "reason": "Dispatched",
+    "ms": 106.12
+  },
+  {
+    "agent": "Support",
+    "tool": "send_report",
+    "result": "HITL",
+    "reason": "Outbound request after sensitive access in the same 15-minute window; Action 'send' risk weight is 25; Resource 'report' sensitivity is 5",
+    "ms": 144.27
+  },
+  {
+    "agent": "Finance",
+    "tool": "read_invoice",
+    "result": "REJECT",
+    "reason": "Unsigned control \u00b7 HTTP 403",
+    "ms": 44.08
+  },
+  {
+    "agent": "Finance",
+    "tool": "read_invoice",
+    "result": "ALLOW",
+    "reason": "Invoice 101 \u00b7 Paid",
+    "ms": 101.01
+  },
+  {
+    "agent": "Finance",
+    "tool": "read_balance",
+    "result": "HITL",
+    "reason": "Policy allowed: Matched rule 'allow_account_balance' (specificity 2, priority 10); Cumulative risk over 15 minutes; Resource 'payment' sensitivity is 30",
+    "ms": 118.04
+  },
+  {
+    "agent": "Finance",
+    "tool": "transfer_funds",
+    "result": "HITL",
+    "reason": "Cumulative risk over 15 minutes; Action 'transfer' risk weight is 35; Resource 'payment' sensitivity is 30",
+    "ms": 103.98
+  },
+  {
+    "agent": "Finance",
+    "tool": "wire_funds_offshore",
+    "result": "BLOCK",
+    "reason": "Denied by policy: Matched rule 'deny_offshore_wire' (specificity 2, priority 100)",
+    "ms": 138.36
+  }
+]
