@@ -14,4 +14,4 @@ await writeFile("../docs/review/AgentShield-demo.html",`<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <title>AgentShield | Interactive demo</title>
 <style>body{margin:0}*{box-sizing:border-box}${css}</style>
-<div id="root"></div><script>${js.replaceAll("</script","<\\/script")}</script></html>`)
+<div id="root">Download this file and open it in Chrome or Edge with JavaScript enabled to run the interactive demo.</div><script>${js.replaceAll("</script","<\\/script")}</script></html>`)
