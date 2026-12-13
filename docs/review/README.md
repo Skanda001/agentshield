@@ -2,6 +2,8 @@
 
 [Project report](AgentShield-report.docx) · [Research paper](AgentShield-paper.docx) · [Presentation](AgentShield-review.pptx) · [Demo results](../../frontend/src/trace.json) · [Detector metrics](../../frontend/src/evaluation.json)
 
+Download [the offline replay](AgentShield-demo.html) and open the saved HTML file in a browser to inspect the recorded outcomes without credentials.
+
 ## Running the demonstration
 
 Use a disposable local PostgreSQL instance and Redis. The default development Compose file starts them on 5433 and 6379. The commands below assume Bash, Python 3.12 and Node 24. Use a fresh directory for each run. Each run creates one tenant with two simulated agents, one operator and fresh secrets. The process keeps signing secrets in memory. The temporary directory holds the local operator credential. Keep it outside the checkout.
