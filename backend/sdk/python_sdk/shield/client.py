@@ -1,5 +1,10 @@
 """HTTP client for AgentShield."""
+import hashlib
+import hmac
+import json
 import os
+import secrets
+import time
 from typing import Any, Optional
 
 import httpx
@@ -66,6 +71,23 @@ class ShieldClient:
         self._cached_token = token
         return token
 
+    def _post_decision(self, url, body):
+        secret = os.getenv("AGENTSHIELD_SIGNING_SECRET")
+        headers = self._headers()
+        if not secret:
+            return httpx.post(url, json=body, headers=headers, timeout=self.timeout)
+        data = json.dumps(body, allow_nan=False, separators=(",", ":")).encode()
+        stamp = str(int(time.time()))
+        nonce = secrets.token_hex(16)
+        token_hash = hashlib.sha256(headers["Authorization"].encode()).hexdigest()
+        prefix = f"POST /api/v1/decide\n{stamp}\n{nonce}\n{token_hash}\n".encode()
+        headers.update({
+            "x-shield-time": stamp,
+            "x-shield-nonce": nonce,
+            "x-shield-signature": hmac.digest(secret.encode(), prefix + data, "sha256").hex(),
+        })
+        return httpx.post(url, content=data, headers=headers, timeout=self.timeout)
+
     def decide(
         self,
         *,
@@ -82,14 +104,14 @@ class ShieldClient:
             "data_classification": data_classification,
         }
         try:
-            r = httpx.post(url, json=body, headers=self._headers(), timeout=self.timeout)
+            r = self._post_decision(url, body)
         except httpx.HTTPError as e:
             raise ShieldError(f"AgentShield unreachable: {e}") from e
 
         if r.status_code == 401:
             # Token expired — drop cache and retry once.
             self._cached_token = None
-            r = httpx.post(url, json=body, headers=self._headers(), timeout=self.timeout)
+            r = self._post_decision(url, body)
 
         if r.status_code != 200:
             raise ShieldError(f"Decision request failed: {r.status_code} {r.text}")

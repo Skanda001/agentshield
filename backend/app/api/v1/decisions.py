@@ -10,6 +10,7 @@ from app.core.deps import get_current_agent, get_db
 from app.core.rate_limit import rate_limit
 from app.db.models.decision import Decision
 from app.gateway.decision_pipeline import run as run_pipeline
+from app.gateway.guard import authorize
 from app.gateway.tool_adapter import ToolCall
 from app.schemas.decision import DecideRequest, DecideResponse, DecisionOut
 
@@ -25,6 +26,7 @@ async def decide(
     _rl: None = Depends(rate_limit("decide", max_calls=120, window_seconds=60)),
 ):
     """Make a security decision. Rate limited: 120 requests/minute per agent IP."""
+    await authorize(request, agent, payload)
     result = await run_pipeline(
         db,
         agent=agent,
@@ -102,4 +104,4 @@ async def list_decisions(
 
     query = query.order_by(Decision.created_at.desc()).limit(max(1, min(limit, 200)))
     result = await db.execute(query)
-    return list(result.scalars().all())
+    return list(result.scalars().all())
