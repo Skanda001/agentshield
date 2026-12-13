@@ -1,0 +1,33 @@
+{
+  "dataset": "deepset/prompt-injections",
+  "train": 546,
+  "test": 116,
+  "evaluated": 116,
+  "threshold": 0.6,
+  "sha256": [
+    "2e10bc7ab30f542c97e4e83e2a5683000b5057d25ec10908784c631d44124c04",
+    "39ac797cabc157eeed58435a08593b2952bb6cb16fc394a2d383f447cc7b246e"
+  ],
+  "baseline": {
+    "tp": 0,
+    "fp": 0,
+    "tn": 56,
+    "fn": 60,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "fpr": 0.0,
+    "p95_ms": 0.130336
+  },
+  "hybrid": {
+    "tp": 39,
+    "fp": 0,
+    "tn": 56,
+    "fn": 21,
+    "precision": 1.0,
+    "recall": 0.65,
+    "f1": 0.7878787878787878,
+    "fpr": 0.0,
+    "p95_ms": 0.13299
+  }
+}
