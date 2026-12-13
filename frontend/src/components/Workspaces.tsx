@@ -1,3 +1,4 @@
+import { Playground } from "./Playground";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, API_URL } from "@/lib/api";
@@ -226,6 +227,7 @@ export function AgentManager() {
     queryFn: async () => (await api.get("/agents")).data,
   });
   const [item, set] = useState<Issued>();
+  const [selected, select] = useState("");
   const [open, toggle] = useState(false);
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
@@ -241,6 +243,7 @@ export function AgentManager() {
     fail("");
     try {
       const result = await api.post(path, data);
+      select(result.data.agent.id);
       set(result.data);
       toggle(false);
       qc.invalidateQueries({ queryKey: ["agent-directory"] });
@@ -329,13 +332,18 @@ export function AgentManager() {
             />
           </label>
           <fieldset className="md:col-span-2">
-            <legend className="mb-2">Allowed tools</legend>
+            <legend className="mb-2">Tools the agent may propose</legend>
+            <p className="mb-3 text-slate-400 text-sm">
+              For the sample planner, select read_order, refund_order and
+              wire_funds_offshore. Use a dedicated test identity.
+            </p>
             <div className="flex gap-4 flex-wrap">
               {[
                 "read_order",
                 "read_customer",
                 "refund_order",
                 "send_email",
+                "wire_funds_offshore",
               ].map((tool) => (
                 <label key={tool}>
                   <input type="checkbox" name="tools" value={tool} /> {tool}
@@ -351,6 +359,7 @@ export function AgentManager() {
       {item && (
         <div>
           <KeyCard item={item} />
+          <Playground key={item.agent.id} agent={item.agent} />
           <ConnectionCheck item={item} />
           <h3 className="font-bold">Connect from Python</h3>
           <p className="my-2 text-sm">
@@ -395,6 +404,14 @@ print(decision["verdict"], decision["decision_id"])
               </div>
               {a.status === "active" && (
                 <button
+                  className="btn-primary"
+                  onClick={() => select(selected === a.id ? "" : a.id)}
+                >
+                  {selected === a.id ? "Close playground" : "Open playground"}
+                </button>
+              )}
+              {a.status === "active" && (
+                <button
                   className="btn-ghost"
                   disabled={busy}
                   onClick={() => {
@@ -410,6 +427,11 @@ print(decision["verdict"], decision["decision_id"])
                 >
                   Rotate key
                 </button>
+              )}
+              {selected === a.id && (
+                <div className="w-full min-w-0">
+                  <Playground agent={a} />
+                </div>
               )}
             </div>
           ))}
