@@ -26,6 +26,7 @@ from app.db.models.approval import Approval
 from app.db.models.tenant import Tenant
 from app.gateway.decision_pipeline import run as run_pipeline
 from app.gateway.guard import authorize
+from app.gateway.playground import eligible, execute
 from app.gateway.tool_adapter import ToolCall
 from app.policy_engine.dsl import load_and_validate
 from app.schemas.agent import AgentCreateResponse
@@ -299,11 +300,13 @@ async def run_support_agent(
 
 
 class Prompt(BaseModel):
+    sandbox: bool = False
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     message: str = Field(min_length=1, max_length=1000)
 
 
 class Proposal(BaseModel):
+    reply: str | None = Field(None, max_length=1200)
     model_config = ConfigDict(extra="forbid")
     tool: Tool | None = None
     arguments: dict = Field(default_factory=dict)
@@ -363,7 +366,23 @@ async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(g
     redis, key = await selected(db, agent, agent_id)
     if not await redis.exists(key + ":online"):
         raise HTTPException(409, "Start the connector first")
-    job = {"id": str(uuid4()), "message": payload.message, "stage": "Waiting for agent"}
+    previous = json.loads(await redis.get(key) or "{}")
+    if previous.get("awaiting_review"):
+        status = await db.scalar(
+            select(Approval.status).where(
+                Approval.id == UUID(previous["decision"]["approval_id"]),
+                Approval.agent_id == agent_id,
+                Approval.tenant_id == agent.tenant_id,
+            )
+        )
+        if status in {"pending", "approved", "used"}:
+            raise HTTPException(409, "Finish the sandbox review before starting another test")
+    job = {
+        "id": str(uuid4()),
+        "sandbox": payload.sandbox,
+        "message": payload.message,
+        "stage": "Waiting for agent",
+    }
     if not await redis.set(key + ":busy", job["id"], nx=True, ex=60):
         raise HTTPException(409, "A test is already running. Try again shortly.")
     await redis.set(key, json.dumps(job), ex=60)
@@ -371,11 +390,14 @@ async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(g
 
 
 @router.post("/connector/poll")
-async def poll(agent: Agent = Depends(get_current_agent)):
+async def poll(request: Request, db: DB, agent: Agent = Depends(get_current_agent)):
     redis, key = await mailbox(agent)
     await redis.set(key + ":online", "1", ex=12)
     raw = await redis.get(key)
     job = json.loads(raw) if raw else None
+    if job and job.get("awaiting_review"):
+        await resume_sandbox(request, db, agent, redis, key, raw, job)
+        return None
     if job and job["stage"] == "Waiting for agent":
         if await redis.set(key + ":claim:" + job["id"], "1", nx=True, ex=65):
             return job
@@ -403,6 +425,7 @@ async def propose(
     if not await redis.set(key + ":used:" + str(job_id), "1", nx=True, ex=360):
         raise HTTPException(409, "Proposal already submitted")
     job = json.loads(raw)
+    job["reply"] = payload.reply
     job["stage"] = "No tool proposed"
     if payload.tool:
         args = {**payload.arguments, "_playground_id": str(job_id), "_prompt": job["message"]}
@@ -421,6 +444,11 @@ async def propose(
                 decision=decision.model_dump(mode="json", exclude={"masked_arguments"}),
                 arguments=decision.masked_arguments if decision.masked else payload.arguments,
             )
+            job["resource"] = payload.resource_type
+            job["awaiting_review"] = bool(
+                decision.verdict == "HITL" and decision.approval_id and eligible(job)
+            )
+            job["output"] = await execute(redis, key, job, decision)
         except HTTPException as exc:
             if exc.status_code not in (403, 422):
                 raise
@@ -443,3 +471,57 @@ async def propose(
         json.dumps(job),
     )
     return {"received": True}
+
+
+async def resume_sandbox(request, db, agent, redis, key, raw, job):
+    """Only the original connector can redeem the dashboard's approval."""
+    original = job["decision"]
+    approval_id = UUID(original["approval_id"])
+    status = await db.scalar(
+        select(Approval.status).where(
+            Approval.id == approval_id,
+            Approval.agent_id == agent.id,
+            Approval.tenant_id == agent.tenant_id,
+        )
+    )
+    if status != "approved":
+        return
+    if not await redis.set(key + ":resume:" + job["id"], "1", nx=True, ex=360):
+        return
+    args = {**job["arguments"], "_playground_id": job["id"], "_prompt": job["message"]}
+    call = DecideRequest(
+        tool=original["tool"],
+        arguments=args,
+        resource_type=job["resource"],
+        approval_id=approval_id,
+    )
+    job["awaiting_review"] = False
+    try:
+        context = await authorize(request, agent, call)
+        result = await run_pipeline(
+            db,
+            agent=agent,
+            context=context,
+            call=ToolCall(
+                tool=call.tool,
+                arguments=args,
+                resource_type=call.resource_type,
+                approval_id=approval_id,
+            ),
+        )
+        job["resume_verdict"] = result.response.verdict
+        job["output"] = await execute(redis, key, job, result.response, resumed=True)
+    except HTTPException:
+        job["resume_verdict"] = "Gateway refused execution"
+    await redis.eval(
+        """
+        if redis.call('get',KEYS[1]) == ARGV[1] then
+            redis.call('set',KEYS[1],ARGV[2],'KEEPTTL')
+        end
+        return 1
+    """,
+        1,
+        key,
+        raw,
+        json.dumps(job),
+    )
