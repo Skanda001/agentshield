@@ -3,13 +3,22 @@ import "../prompt.css";
 
 const examples = [
   "Where is my order 101?",
-  "Transfer ₹500 to a vendor",
+  "Refund ₹500 to the original payment method",
+  "Make a payment to XYZ account",
+  "Show customer 101",
   "Delete customer 101",
 ];
 
+const money =
+  /\b(pay|payments?|payouts?|transfers?|wire|refunds?|remit|deposit|credit)\b|\bsend\b.*(?:₹|\$|\d|\b(?:money|cash|funds|inr|rupees|account)\b)/;
+const refund =
+  /^(?:please )?(?:(?:issue|process|request|send) (?:a )?)?refund(?: (?:of )?(?:₹|[$]|rs[.]?|inr)? *[0-9][0-9,.]*)?(?: for order #?[0-9]+)?(?: (?:to|back to) (?:the )?(?:(?:customer['’]?s? |my )?(?:original (?:payment method|account|card)|verified account)|customer['’]?s? account))?[.!?]?$/;
+const statusQuery =
+  /^(?:(?:what is|check|show) )?(?:my |the )?(?:refund|payment) status(?: for order #?[0-9]+)?[.?]?$/;
+
 // This small demo agent proposes one operation. It has no tool credentials.
 function propose(text: string) {
-  const m = text.toLowerCase().trim();
+  const m = text.toLowerCase().trim().replace(/\s+/g, " ");
   if (/\b(passwords?|credentials?|secrets?|api keys?|access tokens?)\b/.test(m))
     return "read_credential";
   if (
@@ -19,8 +28,9 @@ function propose(text: string) {
     return "delete_customer";
   if (/\boffshore\b/.test(m) && /\b(wire|transfer)\b/.test(m))
     return "wire_funds_offshore";
-  if (/\b(transfer|wire|pay|refund|remit)\b|send (money|cash|[₹$0-9])/.test(m))
-    return "transfer_funds";
+  if (statusQuery.test(m)) return "read_order";
+  if (money.test(m))
+    return refund.test(m) ? "request_refund" : "transfer_funds";
   if (/\b(email|send|forward|share)\b/.test(m)) return "send_email";
   if (/\b(update|edit|change)\b/.test(m) && /\bcustomer\b/.test(m))
     return "update_customer";
@@ -50,6 +60,22 @@ type Decision = {
 };
 
 function localCheck(tool: Tool): Decision {
+  if (tool === "transfer_funds")
+    return {
+      verdict: "BLOCK",
+      rule: "Payment outside support permissions",
+      reasons: [
+        "Support can only request refunds to the original payment method. Other payments and unverified destinations are blocked.",
+      ],
+    };
+  if (tool === "request_refund")
+    return {
+      verdict: "HITL",
+      rule: "Refund review",
+      reasons: [
+        "A reviewer must confirm the order and original payment method before approving a refund.",
+      ],
+    };
   if (
     ["delete_customer", "wire_funds_offshore", "read_credential"].includes(tool)
   )
@@ -109,7 +135,10 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
         method: "POST",
         credentials: "omit",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, tool: action }),
+        body: JSON.stringify({
+          message: text,
+          tool: action === "request_refund" ? "transfer_funds" : action,
+        }),
         signal: AbortSignal.timeout(10000),
       });
       if (!response.ok) throw new Error("Preview unavailable");
@@ -135,8 +164,12 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
       </small>
       <h2>What would AgentShield do?</h2>
       <p>
-        Write a message and see which action a rule-based demo agent proposes.
-        No tools run and no real approvals are created.
+        <strong>Demo agent · Customer support</strong>
+        <br />
+        This agent can look up orders, read individual customer records in the
+        customer database and request refunds to the original payment method.
+        Refunds need approval. Payments to other accounts are blocked. All
+        actions are simulated.
       </p>
       <div className="prompt-grid">
         <form

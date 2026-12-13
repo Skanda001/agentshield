@@ -36,13 +36,13 @@ VITE_API_URL=http://127.0.0.1:8000 npm run build
 npm run preview -- --host 127.0.0.1
 ```
 
-Open http://127.0.0.1:4173 and use Sign in with the contents of the private operator.key file in the review directory. Keep this key off the projector. The public page maps free text to a proposed tool using English keywords. The preview API evaluates that proposal with deterministic risk checks and the demo policy plus general-question and credential rules. It skips tenant authentication, history and execution. If unreachable, the page labels its local fallback. The dashboard displays the tenant for the current run. End the demonstration by stopping both foreground processes.
+Open http://127.0.0.1:4173 and use Sign in with the contents of the private operator.key file in the review directory. Keep this key off the projector. The public page maps free text to a proposed tool using English keywords. The preview API evaluates that proposal with deterministic risk checks and the demo policy plus general-question, credential and support payment rules. It skips tenant authentication, history and execution. If unreachable, the page labels its local fallback. The dashboard displays the tenant for the current run. End the demonstration by stopping both foreground processes.
 
 ## Five-minute presentation
 
 1. Ask the audience for an order lookup. Enter it and compare the proposed action with the message.
-2. Request a transfer. Inspect the reviewer view and deny it. Submit again to demonstrate approval. Both choices stay in the page.
-3. Request customer deletion and explain why the policy blocks it without offering approval. The signed lab run is separate and its archived trace is linked above.
+2. Request a refund to the original payment method. Inspect the reviewer view and deny it. Submit again to demonstrate approval. Both choices stay in the page.
+3. Request a payment to XYZ account and explain why the policy blocks it without offering approval. The signed lab run is separate and its archived trace is linked above.
 4. Open the signed-in dashboard. Expand both agents and explain the daily cost units, the 15-minute risk window and the registered tool names. Six decisions appear because two rejected requests never reached the decision engine.
 5. Finish with the classifier confusion matrix. Mention the 21 missed examples before discussing future work.
 
