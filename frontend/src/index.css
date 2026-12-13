@@ -158,3 +158,8 @@ body,
 .enrollment summary>div:nth-of-type(4),.enrollment summary svg{display:none}
 .enrollment p{font-size:11px}
 }
+
+.enrollment .directory summary{display:flex;justify-content:space-between}
+.enrollment .directory summary svg{display:block}
+.enrollment summary b,.enrollment code,.signature span{overflow-wrap:anywhere}
+.signature span{max-width:45%;text-align:right}
