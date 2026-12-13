@@ -13,7 +13,7 @@ Mira is a narrow, rule-based order agent. It handles one sample order and a full
 
 ## Connect your agents
 
-Select **Create workspace**, enter the workspace and owner names and leave the local invitation blank. Save the one-time owner key before opening the dashboard. Use **Add agent** to select tool names and generate a separate key per agent. Test connection exchanges the agent key for a token. If read_order is granted it records a decision with order 101 without running an external tool. Copy the Python example into your service, customize arguments and call the gateway before each action. Only execute on ALLOW, using masked arguments when provided. Keep keys on your server. Rotation invalidates prior credentials. Repeat for additional agents.
+Select **Create workspace**, enter the workspace and owner names and leave the local invitation blank. Save the one-time owner key before opening the dashboard. Open **Agents** and select **Add agent** to select tool names and generate a separate key per agent. Test connection exchanges the agent key for a token. If read_order is granted it records a decision with order 101 without running an external tool. Copy the Python example into your service, customize arguments and call the gateway before each action. Only execute on ALLOW, using masked arguments when provided. Keep keys on your server. Rotation invalidates prior credentials. Repeat for additional agents.
 
 The local launcher keeps generated secrets in .env.order-lab. Keep this file private and retain it for future starts. Stop with `python start_lab.py stop`. The database volume persists.
 
