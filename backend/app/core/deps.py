@@ -60,7 +60,11 @@ async def get_current_agent(
         if route != "/api/v1/workspaces/lab/run":
             raise HTTPException(403, "Lab agent is restricted to sandbox tools")
         return agent
-    if "managed" in agent.scopes and route not in {"/api/v1/decide", "/api/v1/agents/me"}:
+    if "managed" in agent.scopes and route not in {
+        "/api/v1/decide", "/api/v1/agents/me",
+        "/api/v1/workspaces/connector/poll",
+        "/api/v1/workspaces/connector/{job_id}/proposal",
+    }:
         raise HTTPException(403, "Tool credentials cannot manage a workspace")
     if "lab:reviewer" in agent.scopes and route != "/api/v1/approvals/{approval_id}/decide":
         raise HTTPException(403, "Lab reviewer can only review approvals")

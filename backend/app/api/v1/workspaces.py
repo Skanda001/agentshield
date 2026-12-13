@@ -1,5 +1,7 @@
 """Owner-key onboarding and separate, short-lived local lab identities."""
 
+import hashlib
+import json
 import os
 import re
 import secrets
@@ -20,6 +22,7 @@ from app.core.deps import get_current_agent, get_db
 from app.core.rate_limit import _get_redis, rate_limit
 from app.core.security import create_agent_token, generate_api_key, hash_api_key
 from app.db.models.agent import Agent
+from app.db.models.approval import Approval
 from app.db.models.tenant import Tenant
 from app.gateway.decision_pipeline import run as run_pipeline
 from app.gateway.guard import authorize
@@ -289,3 +292,154 @@ async def run_support_agent(
                 503, "Sandbox ledger unavailable. Check the order before retrying."
             ) from exc
     return {"decision": decision, "output": output}
+
+
+# One short-lived, single-consumer test per credential. Rotating the key
+# automatically disconnects the old mailbox and invalidates queued requests.
+
+
+class Prompt(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class Proposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: Tool | None = None
+    arguments: dict = Field(default_factory=dict)
+    resource_type: str | None = Field(None, max_length=80)
+
+
+async def mailbox(agent):
+    if (
+        "managed" not in agent.scopes
+        or not agent.is_active
+        or agent.status != "active"
+        or "lab:worker" in agent.scopes
+    ):
+        raise HTTPException(403, "Managed workspace agent required")
+    redis = await _get_redis()
+    if redis is None:
+        raise HTTPException(503, "Playground unavailable")
+    version = hashlib.sha256(agent.api_key_hash.encode()).hexdigest()
+    return redis, f"play:{agent.tenant_id}:{agent.id}:{version}"
+
+
+async def selected(db, agent, agent_id):
+    owner(agent)
+    target = await db.scalar(
+        select(Agent).where(Agent.id == agent_id, Agent.tenant_id == agent.tenant_id)
+    )
+    if not target:
+        raise HTTPException(404, "Agent unavailable")
+    return await mailbox(target)
+
+
+@router.get("/agents/{agent_id}/play")
+async def play_status(
+    agent_id: UUID, db: DB, response: Response, agent: Agent = Depends(get_current_agent)
+):
+    redis, key = await selected(db, agent, agent_id)
+    response.headers["Cache-Control"] = "no-store"
+    raw = await redis.get(key)
+    state = json.loads(raw) if raw else None
+    approval = (state or {}).get("decision", {}).get("approval_id")
+    if approval:
+        state["review"] = await db.scalar(
+            select(Approval.status).where(
+                Approval.id == UUID(approval),
+                Approval.agent_id == agent_id,
+                Approval.tenant_id == agent.tenant_id,
+            )
+        )
+    return {
+        "online": bool(await redis.exists(key + ":online")),
+        "run": state,
+    }
+
+
+@router.post("/agents/{agent_id}/play", dependencies=[Depends(rate_limit("play", 20, 60))])
+async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(get_current_agent)):
+    redis, key = await selected(db, agent, agent_id)
+    if not await redis.exists(key + ":online"):
+        raise HTTPException(409, "Start the connector first")
+    job = {"id": str(uuid4()), "message": payload.message, "stage": "Waiting for agent"}
+    if not await redis.set(key + ":busy", job["id"], nx=True, ex=60):
+        raise HTTPException(409, "A test is already running. Try again shortly.")
+    await redis.set(key, json.dumps(job), ex=60)
+    return job
+
+
+@router.post("/connector/poll")
+async def poll(agent: Agent = Depends(get_current_agent)):
+    redis, key = await mailbox(agent)
+    await redis.set(key + ":online", "1", ex=12)
+    raw = await redis.get(key)
+    job = json.loads(raw) if raw else None
+    if job and job["stage"] == "Waiting for agent":
+        if await redis.set(key + ":claim:" + job["id"], "1", nx=True, ex=65):
+            return job
+    return None
+
+
+@router.post("/connector/{job_id}/proposal")
+async def propose(
+    job_id: UUID,
+    payload: Proposal,
+    request: Request,
+    db: DB,
+    agent: Agent = Depends(get_current_agent),
+):
+    redis, key = await mailbox(agent)
+    raw = await redis.get(key)
+    if (
+        not raw
+        or json.loads(raw)["id"] != str(job_id)
+        or not await redis.exists(key + ":claim:" + str(job_id))
+    ):
+        raise HTTPException(409, "Test expired")
+    if len(json.dumps(payload.arguments)) > 8192:
+        raise HTTPException(422, "Arguments too large")
+    if not await redis.set(key + ":used:" + str(job_id), "1", nx=True, ex=360):
+        raise HTTPException(409, "Proposal already submitted")
+    job = json.loads(raw)
+    job["stage"] = "No tool proposed"
+    if payload.tool:
+        args = {**payload.arguments, "_playground_id": str(job_id), "_prompt": job["message"]}
+        call = DecideRequest(tool=payload.tool, arguments=args, resource_type=payload.resource_type)
+        try:
+            context = await authorize(request, agent, call)
+            result = await run_pipeline(
+                db,
+                agent=agent,
+                context=context,
+                call=ToolCall(tool=call.tool, arguments=args, resource_type=call.resource_type),
+            )
+            decision = result.response
+            job.update(
+                stage="Evaluated",
+                decision=decision.model_dump(mode="json", exclude={"masked_arguments"}),
+                arguments=decision.masked_arguments if decision.masked else payload.arguments,
+            )
+        except HTTPException as exc:
+            if exc.status_code not in (403, 422):
+                raise
+            job.update(
+                stage="Gateway rejected the proposal", tool=payload.tool, reason=str(exc.detail)
+            )
+    # Never overwrite a subsequent run, even if evaluation finishes late.
+    await redis.eval(
+        """
+        if redis.call('get',KEYS[1]) == ARGV[1] then
+          redis.call('set',KEYS[2],ARGV[2],'EX',300)
+          redis.call('del',KEYS[1])
+        end
+        return 1
+    """,
+        2,
+        key + ":busy",
+        key,
+        str(job_id),
+        json.dumps(job),
+    )
+    return {"received": True}
