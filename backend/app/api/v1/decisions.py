@@ -26,10 +26,11 @@ async def decide(
     _rl: None = Depends(rate_limit("decide", max_calls=120, window_seconds=60)),
 ):
     """Make a security decision. Rate limited: 120 requests/minute per agent IP."""
-    await authorize(request, agent, payload)
+    context = await authorize(request, agent, payload)
     result = await run_pipeline(
         db,
         agent=agent,
+        context=context,
         call=ToolCall(
             tool=payload.tool,
             arguments=payload.arguments,

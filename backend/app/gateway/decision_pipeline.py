@@ -14,9 +14,10 @@ from app.audit import chain as audit_chain
 from app.core.crypto import canonical_json, hmac_sha256_hex
 from app.db.models.agent import Agent
 from app.db.models.decision import Decision
+from app.gateway.history import Context
 from app.gateway.tool_adapter import NormalizedCall, ToolCall, normalize
 from app.kill_switch import controller as kill_switch_controller
-from app.risk_engine.deterministic import RiskResult, evaluate
+from app.risk_engine.deterministic import RiskResult, _verdict_for, evaluate
 from app.risk_engine.signals import extract_signals
 from app.schemas.decision import DecideResponse, Signal
 from app.services import approval_service, policy_service
@@ -34,6 +35,7 @@ async def run(
     agent: Agent,
     call: ToolCall,
     data_classification: str | None = None,
+    context: Context | None = None,
 ) -> PipelineResult:
     normalized: NormalizedCall = normalize(call)
 
@@ -55,7 +57,8 @@ async def run(
         tenant_id=agent.tenant_id,
         tool=normalized.tool,
     )
-    if ks.blocked:
+    history_block = context and _verdict_for(context.points) == "BLOCK"
+    if ks.blocked or history_block:
         decision = Decision(
             agent_id=agent.id,
             tenant_id=agent.tenant_id,
@@ -64,13 +67,13 @@ async def run(
             resource_type=sig.resource_type,
             arguments=masked_args,
             verdict="BLOCK",
-            risk_score=0.0,
-            reasons=[ks.reason or "Blocked by kill switch"],
+            risk_score=100.0,
+            reasons=[ks.reason or "Blocked by kill switch"] if ks.blocked else [context.reason],
             signals=[],
             injection_score=sig.injection_score,
             pii_classification=sig.pii_classification,
             pii_labels=sig.pii_labels,
-            note=f"kill_switch_scope={ks.scope}",
+            note=f"kill_switch_scope={ks.scope}" if ks.blocked else "activity limit",
         )
         db.add(decision)
         await db.flush()
@@ -296,6 +299,13 @@ async def run(
         arguments=normalized.arguments,
         resource_type=normalized.resource_type,
     )
+
+    if context and context.points:
+        risk.risk_score = min(100.0, risk.risk_score + context.points)
+        risk.verdict = _verdict_for(risk.risk_score)
+        risk.signals.append(Signal(name="activity", value=context.points,
+                                   points=context.points, reason=context.reason))
+        risk.reasons = [context.reason, *[r for r in risk.reasons if r != "No elevated risk signals"]]
 
     # ── 4. Combine policy + risk ─────────────────────────────
     if policy_effect == "mask":
