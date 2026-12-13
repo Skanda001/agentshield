@@ -1,5 +1,6 @@
 """Stateless public preview. No tenant credentials, tool execution or approval writes."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -47,16 +48,39 @@ def demo_policy():
     return policy
 
 
+# Keep the public preview independent of the browser's proposed tool.
+# These patterns describe demo requests only. No account ownership is inferred.
+MONEY = re.compile(
+    r"\b(pay|payments?|payouts?|transfers?|wire|refunds?|remit|deposit|credit)\b|\bsend\b.*(?:₹|\$|\d|\b(?:money|cash|funds|inr|rupees|account)\b)"
+)
+REFUND = re.compile(
+    r"^(?:please )?(?:(?:issue|process|request|send) (?:a )?)?refund(?: (?:of )?(?:₹|[$]|rs[.]?|inr)? *[0-9][0-9,.]*)?(?: for order #?[0-9]+)?(?: (?:to|back to) (?:the )?(?:(?:customer['’]?s? |my )?(?:original (?:payment method|account|card)|verified account)|customer['’]?s? account))?[.!?]?$"
+)
+STATUS = re.compile(
+    r"^(?:(?:what is|check|show) )?(?:my |the )?(?:refund|payment) status(?: for order #?[0-9]+)?[.?]?$"
+)
+
+
+def support_tool(payload: Preview) -> str:
+    text = " ".join(payload.message.lower().split())
+    if payload.tool in ("delete_customer", "read_credential", "wire_funds_offshore"):
+        return payload.tool
+    if MONEY.search(text) and not STATUS.fullmatch(text):
+        return "transfer_funds"
+    return payload.tool
+
+
 @router.post("/demo/preview", dependencies=[Depends(rate_limit("preview", 30, 60))])
 def preview(payload: Preview):
+    tool = support_tool(payload)
     args = {"message": payload.message}
     resource = {
         "review_request": "unknown",
         "send_email": "email",
         "transfer_funds": "payment",
         "wire_funds_offshore": "payment",
-    }.get(payload.tool)
-    risk = evaluate(tool=payload.tool, arguments=args, resource_type=resource)
+    }.get(tool)
+    risk = evaluate(tool=tool, arguments=args, resource_type=resource)
     classification = next((s.value for s in risk.signals if s.name == "pii"), "public")
     policy = evaluate_policy(
         demo_policy(),
@@ -74,10 +98,24 @@ def preview(payload: Preview):
         verdict = "BLOCK"
     elif verdict == "ALLOW" and policy.effect != "allow":
         verdict = "HITL"
+    reasons = list(risk.reasons)
+    rule, effect = policy.matched_rule, policy.effect
+    if tool == "transfer_funds":
+        if not REFUND.fullmatch(" ".join(payload.message.lower().split())):
+            verdict, rule, effect = "BLOCK", "deny_non_refund_payment", "deny"
+            reasons.insert(
+                0,
+                "Support can only request refunds to the original payment method. Other payments and unverified destinations are blocked.",
+            )
+        elif verdict == "HITL":
+            reasons.insert(
+                0,
+                "A reviewer must confirm the order and original payment method before approving a refund.",
+            )
     return {
         "verdict": verdict,
         "score": risk.risk_score,
-        "rule": policy.matched_rule,
-        "effect": policy.effect,
-        "reasons": risk.reasons,
+        "rule": rule,
+        "effect": effect,
+        "reasons": reasons,
     }
