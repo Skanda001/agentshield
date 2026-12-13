@@ -2,6 +2,8 @@
 
 [Project report](AgentShield-report.docx) · [Research paper](AgentShield-paper.docx) · [Presentation](AgentShield-review.pptx) · [Demo results](../../frontend/src/trace.json) · [Detector metrics](../../frontend/src/evaluation.json)
 
+[Watch the connected demo](AgentShield-walkthrough.mp4) to see one-click examples, a custom message and both reviewer decisions.
+
 Download [the interactive offline demo](AgentShield-demo.html) and open it in a browser. It runs simplified local rules without sending any messages. Rebuild it with `npm run build:demo` in the frontend directory.
 
 ## Running the demonstration
