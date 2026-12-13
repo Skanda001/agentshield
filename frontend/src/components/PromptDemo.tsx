@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import "../prompt.css";
 
 const examples = [
@@ -81,16 +81,27 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState("");
   const tool = propose(message);
+  const decision = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState(false);
   function edit(value: string) {
     setMessage(value);
-    setResult(undefined);
+    setResult(value.trim() ? localCheck(propose(value)) : undefined);
+    setDraft(true);
     setReview("");
   }
-  async function check() {
-    if (!message.trim() || busy) return;
+  async function check(text = message) {
+    if (!text.trim() || busy) return;
+    const action = propose(text);
+    setMessage(text);
+    setDraft(false);
+    if (window.matchMedia("(max-width:760px)").matches) {
+      requestAnimationFrame(() =>
+        decision.current?.scrollIntoView({ block: "start" }),
+      );
+    }
     setResult(undefined);
     setReview("");
-    if (offline) return setResult(localCheck(tool));
+    if (offline) return setResult(localCheck(action));
     setBusy(true);
     try {
       const base = import.meta.env.VITE_API_URL || "http://localhost:8000";
@@ -98,13 +109,21 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
         method: "POST",
         credentials: "omit",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, tool }),
+        body: JSON.stringify({ message: text, tool: action }),
         signal: AbortSignal.timeout(10000),
       });
       if (!response.ok) throw new Error("Preview unavailable");
-      setResult(await response.json());
+      const data = await response.json();
+      if (
+        !["ALLOW", "BLOCK", "HITL"].includes(data?.verdict) ||
+        typeof data.rule !== "string" ||
+        !Array.isArray(data.reasons) ||
+        !data.reasons.every((r: unknown) => typeof r === "string")
+      )
+        throw new Error("Invalid preview");
+      setResult(data);
     } catch {
-      setResult(localCheck(tool));
+      setResult(localCheck(action));
     } finally {
       setBusy(false);
     }
@@ -130,6 +149,16 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
           <textarea
             id="prompt"
             value={message}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void check();
+              }
+            }}
             disabled={busy}
             maxLength={1000}
             rows={4}
@@ -138,17 +167,36 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
           />
           <div>
             {offline
-              ? "Simplified local rules. Your message stays in this browser."
-              : "Sent to the demo API. Use fictional data only."}{" "}
+              ? "Instant local results. Press Enter to view details. Shift+Enter adds a line."
+              : "Typing previews locally. Enter or click an example to check with the API. Use fictional data."}{" "}
             · {message.length}/1000
           </div>
+          {result && (
+            <div className="compact-result" aria-live="polite">
+              <button
+                type="button"
+                className={result.verdict}
+                onClick={() =>
+                  decision.current?.scrollIntoView({ block: "start" })
+                }
+              >
+                {draft && !offline ? "Local preview · " : ""}
+                {
+                  { ALLOW: "Allowed", BLOCK: "Blocked", HITL: "Escalated" }[
+                    result.verdict
+                  ]
+                }{" "}
+                · View details ↓
+              </button>
+            </div>
+          )}
           <div className="choices">
             {examples.map((m) => (
               <button
                 type="button"
                 key={m}
                 disabled={busy}
-                onClick={() => edit(m)}
+                onClick={() => void check(m)}
               >
                 {m}
               </button>
@@ -161,7 +209,7 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
             Reset
           </button>
         </form>
-        <div className="decision" aria-live="polite">
+        <div ref={decision} className="decision" aria-live="polite">
           <small>
             {!result
               ? "DECISION"
@@ -169,7 +217,9 @@ export function PromptDemo({ offline = false }: { offline?: boolean }) {
                 ? "API · DEMO POLICY"
                 : offline
                   ? "LOCAL RULES"
-                  : "API UNAVAILABLE · LOCAL RULES ONLY"}
+                  : draft
+                    ? "LOCAL PREVIEW · ENTER TO CHECK WITH API"
+                    : "API UNAVAILABLE · LOCAL RULES ONLY"}
           </small>
           {!result ? (
             <>

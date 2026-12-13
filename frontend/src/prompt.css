@@ -101,3 +101,20 @@
     grid-template-columns: 1fr;
   }
 }
+.prompt-grid .decision {
+  scroll-margin-top: 16px;
+}
+.prompt-grid .compact-result {
+  display: none;
+}
+@media (max-width: 760px) {
+  .prompt-grid .compact-result {
+    display: block;
+    margin-top: 10px;
+  }
+  .prompt-grid .compact-result button {
+    background: #e6f6ed;
+    color: #093e34;
+    font-weight: bold;
+  }
+}
