@@ -331,6 +331,7 @@ async def plug_in_agent(
 
     # Issue active token
     agent_token = create_agent_token(
+        key_hash=db_agent.api_key_hash,
         agent_id=str(db_agent.id),
         tenant_id=str(db_agent.tenant_id),
         scopes=db_agent.scopes,
@@ -505,6 +506,7 @@ async def run_plugin_agent(
 
         if db_agent:
             agent_token = create_agent_token(
+                key_hash=db_agent.api_key_hash,
                 agent_id=str(db_agent.id),
                 tenant_id=str(db_agent.tenant_id),
                 scopes=db_agent.scopes or ["read:customer", "read:order", "write:transfer"],

@@ -116,6 +116,7 @@ async def issue_token(
             detail="Invalid API key",
         )
     token = create_agent_token(
+        key_hash=agent.api_key_hash,
         agent_id=str(agent.id),
         tenant_id=str(agent.tenant_id),
         scopes=agent.scopes,

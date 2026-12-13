@@ -1,21 +1,4 @@
-"""Redis-backed sliding-window rate limiter.
-
-Fail policy: FAIL OPEN — if Redis is unreachable the request is allowed through.
-This is deliberate: a Redis outage should not take down the gateway itself.
-The tradeoff is documented here and in docs/threat-model.md.
-
-Usage (FastAPI dependency)::
-
-    from app.core.rate_limit import rate_limit
-
-    @router.post("/agents/token")
-    async def issue_token(
-        request: Request,
-        _: None = Depends(rate_limit("token", max_calls=10, window_seconds=60)),
-        ...
-    ):
-        ...
-"""
+"""Redis fixed-window limits with a bounded local fallback."""
 import logging
 from collections.abc import Callable, Coroutine
 from typing import Any
@@ -24,6 +7,7 @@ import redis.asyncio as aioredis
 from fastapi import HTTPException, Request, status
 
 from app.core.config import settings
+from app.core.local_limit import permitted
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +28,7 @@ async def _get_redis() -> aioredis.Redis | None:
                 socket_timeout=1,
             )
         except Exception as exc:
-            logger.warning("rate_limit: Redis pool creation failed — failing open: %s", exc)
+            logger.warning("rate_limit: Redis pool creation failed — using local limit: %s", exc)
             return None
     return _pool
 
@@ -52,36 +36,30 @@ async def _get_redis() -> aioredis.Redis | None:
 def rate_limit(
     key_prefix: str, max_calls: int, window_seconds: int
 ) -> Callable[[Request], Coroutine[Any, Any, None]]:
-    """Return a FastAPI dependency that enforces a sliding-window rate limit.
+    """Return a FastAPI dependency that enforces a fixed-window rate limit.
 
     Key  : ``rl:{key_prefix}:{client_ip}``
     Uses : Redis INCR + EXPIRE (atomic enough for a soft limit).
-    On Redis failure: fail OPEN (request allowed, warning logged).
+    On Redis failure: enforce a per-worker limit.
 
     Args:
         key_prefix: Logical name for the limit (e.g. "token", "decide").
         max_calls: Maximum requests allowed in the window.
-        window_seconds: Length of the sliding window in seconds.
+        window_seconds: Length of the fixed window in seconds.
     """
     async def _dependency(request: Request) -> None:
-        # Identify client: prefer forwarded IP (behind reverse proxy), fallback to direct
-        client_ip = (
-            request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-            or (request.client.host if request.client else "unknown")
-        )
+        # Let the ASGI server resolve forwarded addresses from trusted proxies.
+        client_ip = request.client.host if request.client else "unknown"
         redis = await _get_redis()
-        if redis is None:
-            # Fail open: Redis down → allow request
-            logger.warning("rate_limit: Redis unavailable, failing open for %s/%s", key_prefix, client_ip)
-            return
-
         redis_key = f"rl:{key_prefix}:{client_ip}"
         try:
-            count = await redis.incr(redis_key)
-            if count == 1:
-                # First call in this window — set the expiry
-                await redis.expire(redis_key, window_seconds)
-
+            if redis is None:
+                raise ConnectionError("No Redis pool")
+            count = await redis.eval(
+                "local n=redis.call('INCR',KEYS[1]); "
+                "if redis.call('TTL',KEYS[1])<0 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",
+                1, redis_key, window_seconds,
+            )
             if count > max_calls:
                 # Read the remaining TTL so we can report it in Retry-After
                 ttl = await redis.ttl(redis_key)
@@ -97,7 +75,8 @@ def rate_limit(
         except HTTPException:
             raise
         except Exception as exc:
-            # Any Redis error → fail open
-            logger.warning("rate_limit: Redis error, failing open: %s", exc)
+            logger.warning("Redis unavailable, using local limit: %s", type(exc).__name__)
+            if not permitted(redis_key, max_calls, window_seconds):
+                raise HTTPException(status_code=429, detail="Local rate limit exceeded") from exc
 
     return _dependency

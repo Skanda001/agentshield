@@ -6,7 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import decode_agent_token
+from app.core.security import decode_agent_token, matches_agent
 from app.db.models.agent import Agent
 from app.db.session import AsyncSessionLocal
 
@@ -49,7 +49,7 @@ async def get_current_agent(
     result = await db.execute(select(Agent).where(Agent.id == agent_id))
     agent = result.scalar_one_or_none()
 
-    if not agent:
+    if not agent or not matches_agent(payload, agent):
         raise HTTPException(status_code=401, detail="Agent not found")
     if agent.status != "active" or not agent.is_active:
         raise HTTPException(status_code=403, detail="Agent is not active")
@@ -75,7 +75,7 @@ async def get_optional_agent(
     )
     agent = result.scalar_one_or_none()
 
-    if not agent:
+    if not agent or not matches_agent(payload, agent):
         return None
 
     if agent.status != "active" or not agent.is_active:

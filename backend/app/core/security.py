@@ -43,6 +43,7 @@ def create_agent_token(
     agent_id: str,
     tenant_id: str,
     scopes: list[str],
+    key_hash: str,
     expires_minutes: int | None = None,
 ) -> str:
     """Create a short-lived access token for an authenticated agent."""
@@ -55,6 +56,7 @@ def create_agent_token(
         "tenant_id": tenant_id,
         "scopes": scopes,
         "type": "agent_access",
+        "key_version": key_version(key_hash),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
@@ -79,3 +81,14 @@ def decode_agent_token(token: str) -> dict[str, Any] | None:
     if payload.get("type") != "agent_access":
         return None
     return cast(dict[str, Any], payload)
+
+
+def key_version(key_hash: str) -> str:
+    return hashlib.sha256(("agent-key:" + key_hash).encode()).hexdigest()
+
+
+def matches_agent(payload, agent) -> bool:
+    return (
+        payload.get("tenant_id") == str(agent.tenant_id)
+        and payload.get("key_version") == key_version(agent.api_key_hash)
+    )
