@@ -144,7 +144,10 @@ async def test_tampered_approval_arguments_rejected():
     mock_result.scalar_one_or_none.return_value = approval
     mock_db.execute.return_value = mock_result
 
-    with patch("app.audit.chain.append_event", new_callable=AsyncMock):
+    with (
+        patch("app.audit.chain.append_event", new_callable=AsyncMock),
+        patch("app.kill_switch.controller.check", new_callable=AsyncMock, return_value=MagicMock(blocked=False)),
+    ):
         # Caller tries to use approval for customer 999 instead of approved 123!
         res = await run_pipeline(
             mock_db,
@@ -184,7 +187,10 @@ async def test_single_use_approval_enforced():
     mock_result.scalar_one_or_none.return_value = approval
     mock_db.execute.return_value = mock_result
 
-    with patch("app.audit.chain.append_event", new_callable=AsyncMock):
+    with (
+        patch("app.audit.chain.append_event", new_callable=AsyncMock),
+        patch("app.kill_switch.controller.check", new_callable=AsyncMock, return_value=MagicMock(blocked=False)),
+    ):
         res = await run_pipeline(
             mock_db,
             agent=agent,
@@ -223,7 +229,10 @@ async def test_expired_approval_rejected():
     mock_result.scalar_one_or_none.return_value = approval
     mock_db.execute.return_value = mock_result
 
-    with patch("app.audit.chain.append_event", new_callable=AsyncMock):
+    with (
+        patch("app.audit.chain.append_event", new_callable=AsyncMock),
+        patch("app.kill_switch.controller.check", new_callable=AsyncMock, return_value=MagicMock(blocked=False)),
+    ):
         res = await run_pipeline(
             mock_db,
             agent=agent,

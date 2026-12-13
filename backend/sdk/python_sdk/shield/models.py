@@ -27,11 +27,16 @@ class Decision:
     pii_labels: list[str] = field(default_factory=list)
     approval_id: str | None = None
 
+    masked: bool = False
+    masked_arguments: dict[str, Any] | None = None
+
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Decision":
         signals = [Signal(**s) for s in d.get("signals", [])]
         return cls(
             decision_id=str(d["decision_id"]),
+            masked=d.get("masked", False),
+            masked_arguments=d.get("masked_arguments"),
             verdict=d["verdict"],
             risk_score=float(d["risk_score"]),
             tool=d["tool"],

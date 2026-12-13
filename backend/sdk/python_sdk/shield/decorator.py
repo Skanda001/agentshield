@@ -144,8 +144,8 @@ def protect(
                 if effective_fail_closed:
                     # Fail-closed: do NOT run the tool. Re-raise so callers know.
                     logger.error(
-                        "[shield] %s(%s) → gateway error (fail-closed): %s",
-                        tool_name, arguments, e,
+                        "[shield] %s → gateway error (fail-closed): %s",
+                        tool_name, e,
                     )
                     raise
                 # Fail-open: log a warning and allow the tool to execute.
@@ -156,8 +156,8 @@ def protect(
                 return "FAIL_OPEN", None
 
             logger.info(
-                "[shield] %s(%s) → %s (risk=%.0f, reason=%s)",
-                tool_name, arguments, decision.verdict, decision.risk_score,
+                "[shield] %s → %s (risk=%.0f, reason=%s)",
+                tool_name, decision.verdict, decision.risk_score,
                 "; ".join(decision.reasons[:1]) or "n/a",
             )
 
@@ -193,10 +193,27 @@ def protect(
             # never silently allow the tool to run.
             raise ShieldError(f"Unknown verdict from AgentShield: {decision.verdict!r}")
 
+        def _execution_args(args, kwargs):
+            _, decision = _evaluate_gateway(args, dict(kwargs))
+            if not decision or getattr(decision, "masked", False) is not True:
+                return args, kwargs
+            masked = decision.masked_arguments
+            original = _bind_arguments(func, args, kwargs)
+            if not isinstance(masked, dict) or masked.keys() != original.keys():
+                raise ShieldError("Incomplete masked arguments")
+            signature = inspect.signature(func)
+            bound = signature.bind(*args, **kwargs)
+            for key, value in bound.arguments.items():
+                if key == "kwargs" and isinstance(value, dict):
+                    bound.arguments[key] = {k: masked[k] for k in value}
+                elif masked[key] != original[key]:
+                    bound.arguments[key] = masked[key]
+            return bound.args, bound.kwargs
+
         if inspect.iscoroutinefunction(func):
             @functools.wraps(func)
             async def async_wrapper(*args, **kwargs):
-                verdict, _ = _evaluate_gateway(args, kwargs)
+                args, kwargs = _execution_args(args, kwargs)
                 # verdict is "ALLOW" or "FAIL_OPEN" here; blocked/escalated
                 # verdicts raised as exceptions above.
                 return await func(*args, **kwargs)
@@ -208,7 +225,7 @@ def protect(
         else:
             @functools.wraps(func)
             def sync_wrapper(*args, **kwargs):
-                verdict, _ = _evaluate_gateway(args, kwargs)
+                args, kwargs = _execution_args(args, kwargs)
                 return func(*args, **kwargs)
 
             sync_wrapper._shield_tool = tool_name

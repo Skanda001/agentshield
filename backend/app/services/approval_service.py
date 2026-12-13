@@ -23,6 +23,7 @@ async def create_for_decision(
     decision: Decision,
     agent: Agent,
     timeout_minutes: int = DEFAULT_TIMEOUT_MINUTES,
+    call_mac: str | None = None,
 ) -> Approval:
     """Create a pending approval for an ESCALATE decision."""
     existing = await db.execute(
@@ -42,6 +43,7 @@ async def create_for_decision(
         resource_type=decision.resource_type,
         request_context={
             "arguments": decision.arguments,
+            **({"call_mac": call_mac} if call_mac else {}),
             "risk_score": decision.risk_score,
             "reasons": decision.reasons,
         },

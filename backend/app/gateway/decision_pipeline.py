@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import chain as audit_chain
+from app.core.crypto import canonical_json, hmac_sha256_hex
 from app.db.models.agent import Agent
 from app.db.models.decision import Decision
 from app.gateway.tool_adapter import NormalizedCall, ToolCall, normalize
@@ -42,6 +43,56 @@ async def run(
         resource_type_explicit=normalized.resource_type,
     )
 
+    # ── In-flight PII Masking ────────────────────────────────
+    from app.detection.pii.masker import mask_pii_in_data
+    masked_args, masked_labels = mask_pii_in_data(normalized.arguments)
+    is_masked = bool(masked_labels)
+
+    # ── 0b. Kill switch check (highest precedence) ───────────
+    ks = await kill_switch_controller.check(
+        db,
+        agent_id=agent.id,
+        tenant_id=agent.tenant_id,
+        tool=normalized.tool,
+    )
+    if ks.blocked:
+        decision = Decision(
+            agent_id=agent.id,
+            tenant_id=agent.tenant_id,
+            tool=normalized.tool,
+            action=sig.action,
+            resource_type=sig.resource_type,
+            arguments=masked_args,
+            verdict="BLOCK",
+            risk_score=0.0,
+            reasons=[ks.reason or "Blocked by kill switch"],
+            signals=[],
+            injection_score=sig.injection_score,
+            pii_classification=sig.pii_classification,
+            pii_labels=sig.pii_labels,
+            note=f"kill_switch_scope={ks.scope}",
+        )
+        db.add(decision)
+        await db.flush()
+        await audit_chain.append_event(
+            db,
+            event_type="decision.made",
+            payload={
+                "decision_id": str(decision.id),
+                "tool": decision.tool,
+                "verdict": decision.verdict,
+                "risk_score": decision.risk_score,
+                "reasons": decision.reasons,
+                "agent_name": agent.name,
+            },
+            agent_id=agent.id,
+            tenant_id=agent.tenant_id,
+        )
+        await db.commit()
+        await db.refresh(decision)
+        return PipelineResult(decision=decision, response=_to_response(decision))
+
+
     # ── 0a. Check HITL Approval (Execution Resume) ───────────
     if normalized.approval_id:
         from datetime import datetime
@@ -49,7 +100,6 @@ async def run(
 
         from sqlalchemy import select
 
-        from app.core.crypto import canonical_json, sha256_hex
         from app.db.models.approval import Approval
 
         rejection_reason = None
@@ -72,6 +122,8 @@ async def run(
 
             if not approved_obj:
                 rejection_reason = "Approval not found or belongs to another tenant"
+            elif approved_obj.agent_id != agent.id:
+                rejection_reason = "Approval belongs to a different agent"
             elif approved_obj.status == "used":
                 rejection_reason = "Approval has already been used (single-use constraint)"
             elif approved_obj.status != "approved":
@@ -82,9 +134,9 @@ async def run(
             else:
                 # Bind approval to the exact call it was granted for
                 orig_args = approved_obj.request_context.get("arguments", {})
-                orig_hash = sha256_hex(canonical_json({"tool": approved_obj.tool, "arguments": orig_args}))
-                call_hash = sha256_hex(canonical_json({"tool": normalized.tool, "arguments": normalized.arguments}))
-                if approved_obj.tool != normalized.tool or orig_hash != call_hash:
+                orig_hash = hmac_sha256_hex(canonical_json({"tool": approved_obj.tool, "arguments": orig_args}))
+                call_hash = hmac_sha256_hex(canonical_json({"tool": normalized.tool, "arguments": normalized.arguments}))
+                if approved_obj.tool != normalized.tool or approved_obj.request_context.get("call_mac", orig_hash) != call_hash:
                     rejection_reason = "Approval call arguments or tool mismatch"
 
         if rejection_reason:
@@ -96,7 +148,7 @@ async def run(
                 tool=normalized.tool,
                 action=sig.action,
                 resource_type=sig.resource_type,
-                arguments=normalized.arguments,
+                arguments=masked_args,
                 verdict="BLOCK",
                 risk_score=100.0,
                 reasons=[f"Approval rejected: {rejection_reason}"],
@@ -139,7 +191,7 @@ async def run(
             tool=normalized.tool,
             action=sig.action,
             resource_type=sig.resource_type,
-            arguments=normalized.arguments,
+            arguments=masked_args,
             verdict="ALLOW",
             risk_score=0.0,
             reasons=[f"Authorized via supervisor sign-off ({approved_obj.decided_by}): {approved_obj.decision_note or 'Manual approval'}"],
@@ -170,58 +222,8 @@ async def run(
         await db.refresh(decision)
         return PipelineResult(
             decision=decision,
-            response=_to_response(decision, approval_id=approved_obj.id),
+            response=_to_response(decision, approval_id=approved_obj.id, masked=is_masked, masked_arguments=masked_args if is_masked else None),
         )
-
-    # ── In-flight PII Masking ────────────────────────────────
-    from app.detection.pii.masker import mask_pii_in_data
-    masked_args, masked_labels = mask_pii_in_data(normalized.arguments)
-    is_masked = bool(masked_labels)
-
-    # ── 0b. Kill switch check (highest precedence) ───────────
-    ks = await kill_switch_controller.check(
-        db,
-        agent_id=agent.id,
-        tenant_id=agent.tenant_id,
-        tool=normalized.tool,
-    )
-    if ks.blocked:
-        decision = Decision(
-            agent_id=agent.id,
-            tenant_id=agent.tenant_id,
-            tool=normalized.tool,
-            action=sig.action,
-            resource_type=sig.resource_type,
-            arguments=normalized.arguments,
-            verdict="BLOCK",
-            risk_score=0.0,
-            reasons=[ks.reason or "Blocked by kill switch"],
-            signals=[],
-            injection_score=sig.injection_score,
-            pii_classification=sig.pii_classification,
-            pii_labels=sig.pii_labels,
-            note=f"kill_switch_scope={ks.scope}",
-        )
-        db.add(decision)
-        await db.flush()
-        await audit_chain.append_event(
-            db,
-            event_type="decision.made",
-            payload={
-                "decision_id": str(decision.id),
-                "tool": decision.tool,
-                "verdict": decision.verdict,
-                "risk_score": decision.risk_score,
-                "reasons": decision.reasons,
-                "agent_name": agent.name,
-            },
-            agent_id=agent.id,
-            tenant_id=agent.tenant_id,
-        )
-        await db.commit()
-        await db.refresh(decision)
-        return PipelineResult(decision=decision, response=_to_response(decision))
-
 
     # ── 1. Policy evaluation ─────────────────────────────────
     policy = await policy_service.find_active_policy_for_tenant(db, agent.tenant_id)
@@ -255,7 +257,7 @@ async def run(
             tool=normalized.tool,
             action=sig.action,
             resource_type=sig.resource_type,
-            arguments=normalized.arguments,
+            arguments=masked_args,
             verdict="BLOCK",
             risk_score=0.0,
             reasons=[f"Denied by policy: {policy_reason}"],
@@ -266,7 +268,7 @@ async def run(
             injection_score=sig.injection_score,
             pii_classification=sig.pii_classification,
             pii_labels=sig.pii_labels,
-            note=normalized.arguments.get("_reasoning") or normalized.arguments.get("reasoning") or normalized.arguments.get("summary"),
+            note=masked_args.get("_reasoning") or masked_args.get("reasoning") or masked_args.get("summary"),
         )
         db.add(decision)
         await db.flush()
@@ -297,7 +299,7 @@ async def run(
 
     # ── 4. Combine policy + risk ─────────────────────────────
     if policy_effect == "mask":
-        final_verdict = "ALLOW"
+        final_verdict = risk.verdict
         final_reasons = list(risk.reasons) + [f"Sensitive data masked in flight by AgentShield DLP: {policy_reason or 'Protected'}"]
         is_masked = True
     elif policy_effect == "escalate" and risk.verdict == "ALLOW":
@@ -329,7 +331,7 @@ async def run(
         injection_score=sig.injection_score,
         pii_classification=sig.pii_classification,
         pii_labels=sig.pii_labels,
-        note=normalized.arguments.get("_reasoning") or normalized.arguments.get("reasoning") or normalized.arguments.get("summary"),
+        note=masked_args.get("_reasoning") or masked_args.get("reasoning") or masked_args.get("summary"),
     )
     db.add(decision)
     await db.flush()   # write decision row; do NOT commit yet
@@ -365,7 +367,8 @@ async def run(
     # ── 5. Create approval for HITL ──────────────────────────
     approval_id = None
     if final_verdict == "HITL":
-        approval = await _create_approval_if_escalated(decision, agent)
+        call_mac = hmac_sha256_hex(canonical_json({"tool": normalized.tool, "arguments": normalized.arguments}))
+        approval = await _create_approval_if_escalated(decision, agent, call_mac)
         if approval:
             approval_id = approval.id
 
@@ -380,7 +383,7 @@ async def run(
     )
 
 
-async def _create_approval_if_escalated(decision: Decision, agent: Agent) -> Any:
+async def _create_approval_if_escalated(decision: Decision, agent: Agent, call_mac: str) -> Any:
     """Create an approval row and send Slack notification in a separate transaction.
 
     This runs AFTER the decision has been committed, so a Slack failure
@@ -393,7 +396,7 @@ async def _create_approval_if_escalated(decision: Decision, agent: Agent) -> Any
     async with AsyncSessionLocal() as db:
         try:
             approval = await approval_service.create_for_decision(
-                db, decision=decision, agent=agent
+                db, decision=decision, agent=agent, call_mac=call_mac
             )
         except approval_service.ApprovalServiceError:
             return None
