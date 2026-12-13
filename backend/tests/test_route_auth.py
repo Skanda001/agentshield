@@ -16,6 +16,9 @@ from fastapi.routing import APIRoute
 # Routes that are intentionally open (no auth required).
 # Format: (method, path)  — exact match.
 OPEN_ROUTES: set[tuple[str, str]] = {
+    # Invite-gated in production, and a separately enabled development lab.
+    ("POST", "/api/v1/workspaces"),
+    ("POST", "/api/v1/workspaces/lab"),
     # Root ping endpoint
     ("GET", "/"),
     # Health check — must be open for load-balancer probes

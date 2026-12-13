@@ -1,3 +1,4 @@
+import {AgentManager} from "@/components/Workspaces";
 import Enrollment from "@/components/Enrollment";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
@@ -97,6 +98,7 @@ function Dashboard() {
         <StatCard label="Blocked" value={stats.block} color="danger" icon={ShieldX} />
       </div>
 
+      <AgentManager />
       <Enrollment />
       <div className="mb-6">
         <AuditStatusCard />

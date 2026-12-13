@@ -1,7 +1,7 @@
 """Shared FastAPI dependencies."""
 from collections.abc import AsyncGenerator
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def get_current_agent(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> Agent:
@@ -54,6 +55,15 @@ async def get_current_agent(
     if agent.status != "active" or not agent.is_active:
         raise HTTPException(status_code=403, detail="Agent is not active")
 
+    route = request.scope["route"].path
+    if "lab:worker" in agent.scopes:
+        if route != "/api/v1/workspaces/lab/run":
+            raise HTTPException(403, "Lab agent is restricted to sandbox tools")
+        return agent
+    if "managed" in agent.scopes and route not in {"/api/v1/decide", "/api/v1/agents/me"}:
+        raise HTTPException(403, "Tool credentials cannot manage a workspace")
+    if "lab:reviewer" in agent.scopes and route != "/api/v1/approvals/{approval_id}/decide":
+        raise HTTPException(403, "Lab reviewer can only review approvals")
     return agent
 
 

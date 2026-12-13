@@ -10,9 +10,11 @@ from app.api.v1.kill_switch import router as kill_switch_router
 from app.api.v1.policies import router as policies_router
 from app.api.v1.preview import router as preview_router
 from app.api.v1.supabase_logs import router as supabase_router
+from app.api.v1.workspaces import router as workspaces_router
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(health_router)
+api_router.include_router(workspaces_router)
 api_router.include_router(preview_router)
 api_router.include_router(agents_router)
 api_router.include_router(decisions_router)

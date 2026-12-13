@@ -1,3 +1,4 @@
+import {LiveAgent} from "../components/LiveAgent"
 import {createFileRoute, Link} from "@tanstack/react-router"
 import {ArrowRight, ArrowUpRight, ShieldCheck, ArrowDown} from "lucide-react"
 import {useAuth} from "@/lib/auth"
@@ -34,7 +35,7 @@ function Layers(){
 function Landing(){
   const {isAuthenticated}=useAuth()
   const demo=Route.useSearch({select: search => (search as {demo?:string}).demo})
-  if(demo==="dashboard") return <SampleDashboard/>
+  if(demo==="dashboard") return import.meta.env.DEV || import.meta.env.VITE_LIVE_AGENT_LAB==="true" ? <LiveAgent/> : <SampleDashboard/>
   const m=data.hybrid
   const destination=isAuthenticated?"/app":"/login"
   return <div className="review">
@@ -46,7 +47,7 @@ function Landing(){
       <h1>One gateway.<br/>Many <em>agents.</em></h1>
       <p>Connect agents across workflows with the Python SDK or HTTP API. Give each agent its own permissions, track its activity and review sensitive actions in one dashboard.</p>
       <div className="actions"><a className="primary" href="#run">Try a prompt <ArrowDown size={17}/></a>
-      {isAuthenticated?<Link to="/app">Open dashboard <ArrowRight size={17}/></Link>:<a href="/?demo=dashboard">Open sample dashboard <ArrowRight size={17}/></a>}</div>
+      {isAuthenticated?<Link to="/app">Open dashboard <ArrowRight size={17}/></Link>:<a href="/?demo=dashboard">{import.meta.env.DEV || import.meta.env.VITE_LIVE_AGENT_LAB==="true" ? "Live agent demo" : "Open sample dashboard"} <ArrowRight size={17}/></a>}</div>
     </div><Layers/></section>
     <PromptDemo/>
     <section id="metrics"><small>02 / CLASSIFIER EVALUATION</small><h2>How often did it catch an injection?</h2>

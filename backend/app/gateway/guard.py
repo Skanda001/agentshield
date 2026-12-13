@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 
 
 async def authorize(request, agent, payload):
+    if "workspace:owner" in agent.scopes:
+        raise HTTPException(403, "Use an agent key for tool calls")
+    if "managed" in agent.scopes and "use:" + payload.tool not in agent.scopes:
+        raise HTTPException(403, "Tool not granted to this agent")
     scope = f"{agent.tenant_id}:{agent.id}"
     try:
         item = profile(agent.tenant_id, agent.id)

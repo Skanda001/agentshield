@@ -1,0 +1,9 @@
+FROM node:24-bookworm-slim
+WORKDIR /web
+COPY package*.json ./
+RUN npm ci --include=dev
+COPY . .
+ENV VITE_API_URL=http://127.0.0.1:8000 VITE_LIVE_AGENT_LAB=true
+RUN npm run build
+USER node
+CMD ["npm","run","preview","--","--host","0.0.0.0","--port","5173"]

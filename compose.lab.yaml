@@ -1,0 +1,53 @@
+name: agentshield-order-lab
+services:
+  database:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: ${LAB_DB_SECRET:?Run python start_lab.py}
+      POSTGRES_DB: lab
+    volumes:
+      - labdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lab"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  ledger:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  gateway:
+    build: ./backend
+    entrypoint: ["/bin/sh", "/app/docker-entrypoint.sh"]
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      APP_ENV: development
+      DEMO_MODE: "false"
+      LIVE_AGENT_LAB: "true"
+      CORS_ORIGINS: http://127.0.0.1:5173
+      AGENTSHIELD_JWT_SECRET: ${LAB_JWT_SECRET:?Run python start_lab.py}
+      API_KEY_HMAC_SECRET: ${LAB_KEY_SECRET:?Run python start_lab.py}
+      AUDIT_HMAC_SECRET: ${LAB_AUDIT_SECRET:?Run python start_lab.py}
+      DATABASE_URL: postgresql+psycopg://lab:${LAB_DB_SECRET}@database:5432/lab
+      REDIS_URL: redis://ledger:6379/0
+    depends_on:
+      database: {condition: service_healthy}
+      ledger: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+  dashboard:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.lab
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on:
+      gateway: {condition: service_healthy}
+volumes:
+  labdata:

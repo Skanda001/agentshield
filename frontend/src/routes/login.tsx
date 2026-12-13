@@ -1,12 +1,14 @@
+import {Signup} from "@/components/Workspaces";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Shield, ArrowLeft } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
 export const Route = createFileRoute("/login")({
-  component: Login,
+  component: Access,
 });
 
+function Access(){return Route.useSearch({select:s=>(s as {create?:string}).create})==="workspace"?<Signup/>:<Login/>}
 function Login() {
   const [apiKey, setApiKey] = useState("");
   const [error, setError] = useState("");
@@ -84,9 +86,10 @@ function Login() {
           <div className="mt-4 pt-4 border-t border-border">
             <p className="text-xs text-gray-500 text-center mb-3">
               Don't have an API key?
+              <a className="block mt-3 text-emerald-300" href="/login?create=workspace">Create workspace</a>
             </p>
             <a href="/?demo=dashboard" className="btn-ghost w-full py-2.5 text-sm flex justify-center">
-              Open sample dashboard
+              {import.meta.env.DEV || import.meta.env.VITE_LIVE_AGENT_LAB==="true" ? "Live agent demo" : "Open sample dashboard"}
             </a>
           </div>
         </div>
