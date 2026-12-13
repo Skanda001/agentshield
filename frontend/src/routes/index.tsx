@@ -31,10 +31,14 @@ function Layers(){
 }
 
 const labels:Record<string,string>={ALLOW:"Allowed",BLOCK:"Blocked",HITL:"Review",REJECT:"Rejected"}
+const agentNames = [...new Set(events.map(event => event.agent))]
+const firstReview = events.findIndex(event => event.result === "HITL")
+const initialRequest = Math.max(0, firstReview)
+
 function Landing(){
   const {isAuthenticated}=useAuth()
-  const [selected,choose]=useState(2)
-  const [filter,setFilter]=useState("All")
+  const [selected,choose]=useState(initialRequest)
+  const [filter,setFilter]=useState<string | null>(null)
   const event=events[selected]
   const m=data.hybrid
   const destination=isAuthenticated?"/app":"/login"
@@ -44,18 +48,24 @@ function Landing(){
       <Link className="enter" to={destination}>{isAuthenticated?"Dashboard":"Sign in"} <ArrowUpRight size={17}/></Link></nav>
     <section className="intro"><div>
       <small><i/> AI AGENT SECURITY</small>
-      <h1>Every action<br/>gets a <em>check.</em></h1>
-      <p>Verify the agent, inspect the tool request and decide when a human should step in.</p>
+      <h1>One gateway.<br/>Many <em>agents.</em></h1>
+      <p>Connect agents across workflows with the Python SDK or HTTP API. Give each agent its own permissions, track its activity and review sensitive actions in one dashboard.</p>
       <div className="actions"><a className="primary" href="#run">Explore the demo <ArrowDown size={17}/></a>
       <Link to={destination}>Open dashboard <ArrowRight size={17}/></Link></div>
     </div><Layers/></section>
-    <section id="run"><small>01 / RECORDED DEMO</small><h2>Two agents. Eight requests.</h2>
-      <p>Inspect a local run with simulated orders and payments. Select a request to see the outcome.</p>
-      <div className="filters">{["All","Support","Finance"].map(f=><button key={f} aria-pressed={filter===f} onClick={()=>{setFilter(f);choose(f==="Finance"?4:f==="Support"?1:2)}}>{f}</button>)}
+    <section id="run"><small>01 / RECORDED DEMO</small><h2>How AgentShield checks a request</h2>
+      <p>Support and Finance are example agents in this recording. Select a request to see why it was allowed, sent for review or stopped.</p>
+      <div className="filters">{[null, ...agentNames].map(name => (
+        <button key={name === null ? "all" : "agent:"+name} aria-pressed={filter === name}
+          onClick={() => {
+            setFilter(name)
+            choose(name === null ? initialRequest : events.findIndex(event => event.agent === name))
+          }}>{name ?? "All"}</button>
+      ))}
       <a download="agentshield-run.json" href={"data:application/json;charset=utf-8,"+encodeURIComponent(JSON.stringify(events,null,2))}><Download size={16}/> Export</a></div>
-      <div className="inspector"><div>{events.map((e,i)=>filter==="All"||filter===e.agent?<button key={i} className="event" aria-pressed={selected===i} onClick={()=>choose(i)}>
-        <span>0{i+1}</span><b><Bot size={17}/>{e.agent}</b><code>{e.tool}</code><strong className={e.result}>{labels[e.result]}</strong></button>:null)}</div>
-        <article aria-live="polite"><Fingerprint size={36}/><small>REQUEST 0{selected+1} / {event.agent.toUpperCase()}</small>
+      <div className="inspector"><div>{events.map((e,i)=>filter===null||filter===e.agent?<button key={i} className="event" aria-pressed={selected===i} onClick={()=>choose(i)}>
+        <span>{String(i+1).padStart(2,"0")}</span><b><Bot size={17}/>{e.agent}</b><code>{e.tool}</code><strong className={e.result}>{labels[e.result]}</strong></button>:null)}</div>
+        <article aria-live="polite"><Fingerprint size={36}/><small>REQUEST {String(selected+1).padStart(2,"0")} / {event.agent.toUpperCase()}</small>
         <h3>{labels[event.result]}</h3><code>{event.tool}</code>
         <p>{event.reason.replaceAll("; ",". ")}</p><footer>{event.result==="REJECT"?"Unsigned request":"Signed request"} · {event.ms} ms</footer></article></div>
     </section>
