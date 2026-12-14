@@ -11,7 +11,6 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -257,6 +256,23 @@ async def run_support_agent(
         approval_id=payload.approval_id,
     )
     context = await authorize(request, agent, call)
+    # Each demo agent owns exactly one fictional order. Its first consumed
+    # refund approval is the receipt. Serialize concurrent refund attempts
+    # until the gateway commits the decision and consumes its approval.
+    receipt = (
+        select(Approval.id)
+        .where(
+            Approval.tenant_id == agent.tenant_id,
+            Approval.agent_id == agent.id,
+            Approval.tool == "refund_order",
+            Approval.status == "used",
+        )
+        .limit(1)
+    )
+    already_paid = False
+    if tool == "refund_order" and payload.approval_id:
+        await db.scalar(select(Agent.id).where(Agent.id == agent.id).with_for_update())
+        already_paid = await db.scalar(receipt) is not None
     result = await run_pipeline(
         db,
         agent=agent,
@@ -271,29 +287,18 @@ async def run_support_agent(
     decision = result.response
     output = None
     if decision.verdict == "ALLOW" and not decision.masked:
-        redis = await _get_redis()
-        if redis is None:
-            raise HTTPException(503, "Sandbox ledger unavailable")
-        key = f"lab:refund:{agent.id}:101"
-        try:
-            if tool == "read_order":
-                refunded = await redis.exists(key)
-                output = "Order 101 · Wireless keyboard · " + (
-                    "₹500 refunded to original card"
-                    if refunded
-                    else "Delivered · ₹500 paid · Eligible for refund"
-                )
-            elif tool == "refund_order" and payload.approval_id:
-                created = await redis.set(key, str(decision.decision_id), nx=True, ex=3600)
-                output = (
-                    "Sandbox refund recorded · ₹500 returned to original card"
-                    if created
-                    else "Already refunded · No duplicate credit"
-                )
-        except RedisError as exc:
-            raise HTTPException(
-                503, "Sandbox ledger unavailable. Check the order before retrying."
-            ) from exc
+        if tool == "read_order":
+            output = "Order 101 · Wireless keyboard · " + (
+                "₹500 refunded to original card"
+                if await db.scalar(receipt) is not None
+                else "Delivered · ₹500 paid · Eligible for refund"
+            )
+        elif tool == "refund_order" and payload.approval_id:
+            output = (
+                "Already refunded · No duplicate credit"
+                if already_paid
+                else "Sandbox refund recorded · ₹500 returned to original card"
+            )
     return {"decision": decision, "output": output}
 
 

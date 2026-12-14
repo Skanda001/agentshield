@@ -54,6 +54,14 @@ def test_live_lab(monkeypatch):
         assert "recorded" in run(msg, key)["output"]
         assert run(msg, key)["decision"]["verdict"] == "BLOCK"
         assert "refunded" in run("Track order 101")["output"]
+        again = run(msg)["decision"]["approval_id"]
+        assert (
+            c.post(
+                f"approvals/{again}/decide", headers=reviewer, json={"approved": True}
+            ).status_code
+            == 200
+        )
+        assert "No duplicate credit" in run(msg, again)["output"]
 
 
 def test_workspace(monkeypatch):
@@ -99,11 +107,25 @@ def test_public_reviewer(monkeypatch):
         key = call.json()["decision"]["approval_id"]
         assert c.get("decisions/stats", headers=reviewer).json()["escalate"] == 1
         assert c.get("approvals", headers=auth(other["reviewer"])).json() == []
-        assert c.post(f"approvals/{key}/decide", headers=auth(other["reviewer"]),
-                      json={"approved": True}).status_code == 404
-        assert c.post(f"approvals/{key}/decide", headers=reviewer,
-                      json={"approved": False}).status_code == 200
+        assert (
+            c.post(
+                f"approvals/{key}/decide", headers=auth(other["reviewer"]), json={"approved": True}
+            ).status_code
+            == 404
+        )
+        assert (
+            c.post(
+                f"approvals/{key}/decide", headers=reviewer, json={"approved": False}
+            ).status_code
+            == 200
+        )
         invite = uuid4().hex
         monkeypatch.setenv("WORKSPACE_INVITE", invite)
-        assert c.post("workspaces", headers={"X-Workspace-Invite": invite},
-                      json={"name":"Test workspace", "owner":"Reviewer"}).status_code == 200
+        assert (
+            c.post(
+                "workspaces",
+                headers={"X-Workspace-Invite": invite},
+                json={"name": "Test workspace", "owner": "Reviewer"},
+            ).status_code
+            == 200
+        )

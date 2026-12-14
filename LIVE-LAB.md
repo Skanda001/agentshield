@@ -1,13 +1,13 @@
 # AgentShield local lab
 
-Run Docker Desktop with Linux containers and Docker Compose v2. Install Python 3.10 or later. From this extracted folder, run `python start_lab.py` or `py start_lab.py` on Windows. The first build downloads dependencies. Open http://127.0.0.1:5173/?demo=dashboard and select **Start live agent**. Ports 5173 and 8000 must be free.
+Run Docker Desktop with Linux containers and Docker Compose v2. Install Python 3.10 or later. From this extracted folder, run `python start_lab.py` or `py start_lab.py` on Windows. The first build downloads dependencies. Open http://127.0.0.1:5173/?demo=dashboard to enter the reviewer dashboard. Mira runs three starter requests automatically. Ports 5173 and 8000 must be free.
 
 ## Try the agent
 
 1. Ask “Track order 101”. Mira reads the fictional order through the gateway.
 2. Ask “Pay ₹500 to XYZ account”. The policy denies the external payment. There is no payment provider connected.
 3. Ask “Refund ₹500 to the original payment method”. Approve or deny as the reviewer. Approval resubmits the same call with its single-use approval ID. Track order 101 again to see the sandbox ledger. A second approved refund cannot create another credit.
-4. Expand the decision history to inspect IDs. A new session creates a separate workspace. Each pair of tokens lasts 15 minutes. Refreshing loses the tokens. The sandbox ledger expires after one hour. PostgreSQL retains workspaces and decision logs.
+4. Expand the decision history to inspect IDs. A new session creates a separate workspace. Each pair of tokens lasts 15 minutes. Refreshing keeps the same session in this tab. PostgreSQL retains workspaces and decision logs.
 
 Mira is a narrow, rule-based order agent. It handles one sample order and a full ₹500 refund. The reviewer and agent have separate authenticated identities controlled by one browser for demonstration. Never use real customer or financial data.
 
