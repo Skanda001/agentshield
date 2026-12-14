@@ -1,5 +1,7 @@
 """Health check endpoint."""
+
 from fastapi import APIRouter
+
 from app.detection.injection.monitor import mode
 
 router = APIRouter(tags=["health"])

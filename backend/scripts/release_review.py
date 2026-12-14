@@ -1,4 +1,5 @@
 """Rebuild from the pinned Parquet files. Run as python -m scripts.release_review TRAIN TEST EXTERNAL."""
+
 import hashlib
 import json
 import os
@@ -7,8 +8,9 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
-from scripts.evaluate_review import load, metrics, train, detect
 from app.detection.injection.monitor import fingerprint, predict
+
+from scripts.evaluate_review import detect, load, metrics, train
 
 paths = list(map(Path, sys.argv[1:]))
 hashes = [hashlib.sha256(p.read_bytes()).hexdigest() for p in paths]
@@ -50,14 +52,19 @@ with tempfile.TemporaryDirectory() as tmp:
     raw = Path(tmp) / "weights.json"
     raw.write_text(json.dumps(model))
     os.environ["AGENTSHIELD_TEXT_MODEL"] = str(raw)
-    if checks != [detect({"query": t}).score >= .60 for t, _ in first + second]:
+    if checks != [detect({"query": t}).score >= 0.60 for t, _ in first + second]:
         raise ValueError("Packaged predictions differ")
     original = metrics(first)
     if any(original[k] != data["hybrid"][k] for k in ("tp", "fp", "tn", "fn")):
         raise ValueError("Original benchmark changed")
     result = metrics(second)
     result.pop("p95_ms")
-    data["external"] = dict(dataset="xTRam1/safe-guard-prompt-injection", sha256=hashes[2],
-                            evaluated=len(second), excluded=len(external)-len(second), hybrid=result)
-    report.write_text(json.dumps(data, indent=2)+"\n")
+    data["external"] = {
+        "dataset": "xTRam1/safe-guard-prompt-injection",
+        "sha256": hashes[2],
+        "evaluated": len(second),
+        "excluded": len(external) - len(second),
+        "hybrid": result,
+    }
+    report.write_text(json.dumps(data, indent=2) + "\n")
     print(original, result)

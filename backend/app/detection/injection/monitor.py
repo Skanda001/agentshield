@@ -1,4 +1,5 @@
 """Offline-trained signal for observation only. Never contributes risk points."""
+
 import hashlib
 import json
 import math
