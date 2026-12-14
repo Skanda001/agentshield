@@ -56,3 +56,11 @@ export AGENTSHIELD_TEXT_MODEL="$HOME/review-model.json"
 ```
 
 The trained weights stay outside the repository. Detector latency depends on the machine. The signed tool demonstration and the detector evaluation answer different questions. See the [rollout notes](../../backend/ROLLOUT.md) for enrollment and key rotation.
+
+### Production monitoring and independent evaluation
+
+The Docker image loads a fingerprinted version of the deepset weights through AGENTSHIELD_SHADOW_MODEL. The raw training file stays local. The injection_monitor signal has zero points and does not change the policy verdict. Leave AGENTSHIELD_TEXT_MODEL unset in production. The health endpoint reports injection_classifier as monitor when the packaged model is loaded.
+
+Use the pinned deepset files above and the [xTRam1 test split](https://huggingface.co/datasets/xTRam1/safe-guard-prompt-injection/tree/a3a877d608f37b7d20d9945671902df895ecdb46/data). From backend, install pyarrow and run `python -m scripts.release_review train.parquet test.parquet external.parquet`. The script verifies file hashes, compares every packaged prediction with the original classifier, and excludes repeated normalized texts within and across splits. This removes exact overlap, not semantic similarity.
+
+The external set includes synthetic examples. Of 2,060 rows, 2,048 remained. At the same 0.60 threshold the model and rules detected 557 of 648 injections and flagged 929 of 1,400 benign prompts. These offline results do not estimate the rate of incorrect decisions on live tool calls.

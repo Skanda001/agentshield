@@ -36,7 +36,6 @@ function Landing(){
   const {isAuthenticated}=useAuth()
   const demo=Route.useSearch({select: search => (search as {demo?:string}).demo})
   if(demo==="dashboard") return <LiveAgent/>
-  const m=data.hybrid
   const destination=isAuthenticated?"/app":"/login"
   return <div className="review">
     <nav><a href="/" className="wordmark"><ShieldCheck size={30}/> AgentShield</a>
@@ -50,10 +49,18 @@ function Landing(){
       {isAuthenticated?<Link to="/app">Open dashboard <ArrowRight size={17}/></Link>:<a href="/?demo=dashboard">Open reviewer dashboard <ArrowRight size={17}/></a>}</div>
     </div><Layers/></section>
     <PromptDemo/>
-    <section id="metrics"><small>02 / CLASSIFIER EVALUATION</small><h2>How often did it catch an injection?</h2>
-      <p>The classifier and rules flagged {m.tp} of {m.tp+m.fn} injections. They missed {m.fn} and flagged {m.fp} of {m.tn} benign prompts.</p>
-      <div className="scores">{[["Precision",m.precision],["Recall",m.recall],["F1 score",m.f1],["False positive rate",m.fpr]].map(([label,n])=><div key={label}>{label}<b>{(Number(n)*100).toFixed(1)}%</b></div>)}</div>
-      <p>Trained on {data.train} examples and evaluated on {data.evaluated} held-out examples from <a href="https://huggingface.co/datasets/deepset/prompt-injections">deepset/prompt-injections</a>. Local detector p95 was {m.p95_ms.toFixed(3)} ms. This excludes network and gateway time.</p>
+    <section id="metrics">
+      <small>02 / OFFLINE CLASSIFIER EVALUATION</small>
+      <h2>How well did the detector generalize?</h2>
+      <p>We trained on {data.train} deepset prompts and tested the same rules and classifier at a {data.threshold.toFixed(2)} threshold. The classifier runs in monitoring mode. Its predictions do not change live decisions.</p>
+      {[data.external, data].map(({dataset, evaluated, hybrid:m}) => (
+        <article key={dataset} style={{marginTop:32}}>
+          <h3><a href={"https://huggingface.co/datasets/"+dataset}>{dataset}</a> · {evaluated.toLocaleString("en-US")} prompts</h3>
+          <p>Flagged {m.tp} of {m.tp+m.fn} injections, missed {m.fn} and incorrectly flagged {m.fp} of {m.fp+m.tn} benign prompts.</p>
+          <div className="scores">{[["Precision",m.precision],["Recall",m.recall],["F1 score",m.f1],["False positive rate",m.fpr]].map(([label,n])=><div key={label}>{label}<b>{(Number(n)*100).toFixed(1)}%</b></div>)}</div>
+        </article>
+      ))}
+      <p>We excluded {data.external.excluded} duplicate or overlapping prompts from the external test. These results measure prompt detection only. The high false alarm rate on the external test limits its use for enforcement.</p>
     </section>
   </div>
 }

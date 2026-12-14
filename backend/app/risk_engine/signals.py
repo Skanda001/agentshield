@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.detection.injection.heuristics import detect as detect_injection
+from app.detection.injection.monitor import predict
 from app.detection.pii.presidio_wrapper import detect as detect_pii
 from app.schemas.decision import Signal
 
@@ -179,6 +180,10 @@ def extract_signals(
 
     # 5. Prompt injection
     inj = detect_injection(arguments)
+    observation = predict(arguments, inj.score)
+    if observation is not None:
+        signals.append(Signal(name="injection_monitor", value=observation, points=0,
+                              reason="Offline-trained classifier observation only"))
     if inj.score >= INJECTION_HIGH:
         inj_points = 45
     elif inj.score >= INJECTION_MEDIUM:

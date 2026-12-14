@@ -29,5 +29,21 @@
     "f1": 0.7878787878787878,
     "fpr": 0.0,
     "p95_ms": 0.13299
+  },
+  "external": {
+    "dataset": "xTRam1/safe-guard-prompt-injection",
+    "sha256": "99981a32fa354d9f541aea7214c15fed258c67639dcb3da5751968b043d8f742",
+    "evaluated": 2048,
+    "excluded": 12,
+    "hybrid": {
+      "tp": 557,
+      "fp": 929,
+      "tn": 471,
+      "fn": 91,
+      "precision": 0.37483176312247646,
+      "recall": 0.8595679012345679,
+      "f1": 0.5220243673851921,
+      "fpr": 0.6635714285714286
+    }
   }
 }
