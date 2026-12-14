@@ -83,3 +83,27 @@ def test_workspace(monkeypatch):
         assert c.post(path, headers=login(create().json()["api_key"])).status_code == 404
         assert c.post(path, headers=owner).status_code == 200
         assert c.get("agents/me", headers=bot).status_code == 401
+
+
+def test_public_reviewer(monkeypatch):
+    monkeypatch.delenv("AGENTSHIELD_PROFILES", raising=False)
+    with client() as c:
+        monkeypatch.setattr(settings, "APP_ENV", "production")
+        demo = c.post("workspaces/reviewer-demo").json()
+        other = c.post("workspaces/reviewer-demo").json()
+        reviewer = auth(demo["reviewer"])
+        worker = auth(demo["worker"])
+        assert c.get("agents", headers=reviewer).status_code == 403
+        assert c.get("decisions", headers=worker).status_code == 403
+        call = c.post("workspaces/lab/run", headers=worker, json={"message": "Refund ₹500"})
+        key = call.json()["decision"]["approval_id"]
+        assert c.get("decisions/stats", headers=reviewer).json()["escalate"] == 1
+        assert c.get("approvals", headers=auth(other["reviewer"])).json() == []
+        assert c.post(f"approvals/{key}/decide", headers=auth(other["reviewer"]),
+                      json={"approved": True}).status_code == 404
+        assert c.post(f"approvals/{key}/decide", headers=reviewer,
+                      json={"approved": False}).status_code == 200
+        invite = uuid4().hex
+        monkeypatch.setenv("WORKSPACE_INVITE", invite)
+        assert c.post("workspaces", headers={"X-Workspace-Invite": invite},
+                      json={"name":"Test workspace", "owner":"Reviewer"}).status_code == 200

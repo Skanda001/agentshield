@@ -181,8 +181,14 @@ async def rotate(
 async def lab(db: DB, response: Response):
     if settings.APP_ENV != "development" or os.getenv("LIVE_AGENT_LAB") != "true":
         raise HTTPException(404, "Run the local lab with LIVE_AGENT_LAB=true")
-    if os.getenv("AGENTSHIELD_PROFILES"):
-        raise HTTPException(409, "Use a separate lab instance without a static signing registry")
+    return await open_demo(db, response)
+
+
+@router.post("/reviewer-demo", dependencies=[Depends(rate_limit("reviewer-demo", 5, 60))])
+async def open_demo(db: DB, response: Response):
+    """Issue only short-lived sandbox capabilities, never an owner credential."""
+    if os.getenv("AGENTSHIELD_PROFILES") or os.getenv("DISABLE_REVIEWER_DEMO") == "true":
+        raise HTTPException(503, "Reviewer demo temporarily unavailable")
     tenant = Tenant(id=uuid4(), name="Order lab", slug="lab-" + uuid4().hex)
     worker, _ = identity(
         tenant,
@@ -223,12 +229,8 @@ async def run_support_agent(
     payload: Message, request: Request, db: DB, agent: Agent = Depends(get_current_agent)
 ):
     """A bounded order agent. Only the gateway can release the sandbox tools."""
-    if (
-        settings.APP_ENV != "development"
-        or os.getenv("LIVE_AGENT_LAB") != "true"
-        or "lab:worker" not in agent.scopes
-    ):
-        raise HTTPException(403, "Start a local lab session first")
+    if "lab:worker" not in agent.scopes or os.getenv("DISABLE_REVIEWER_DEMO") == "true":
+        raise HTTPException(403, "Start a demo session first")
     msg = " ".join(payload.message.lower().split())
     args = {"message": payload.message, "order_id": "101"}
     if re.fullmatch(

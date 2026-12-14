@@ -66,7 +66,12 @@ async def get_current_agent(
         "/api/v1/workspaces/connector/{job_id}/proposal",
     }:
         raise HTTPException(403, "Tool credentials cannot manage a workspace")
-    if "lab:reviewer" in agent.scopes and route != "/api/v1/approvals/{approval_id}/decide":
+    if "lab:reviewer" in agent.scopes and route not in {
+        "/api/v1/approvals/{approval_id}/decide",
+        "/api/v1/approvals",
+        "/api/v1/decisions",
+        "/api/v1/decisions/stats",
+    }:
         raise HTTPException(403, "Lab reviewer can only review approvals")
     return agent
 
@@ -92,6 +97,8 @@ async def get_optional_agent(
     if not agent or not matches_agent(payload, agent):
         return None
 
+    if {"lab:worker", "lab:reviewer"}.intersection(agent.scopes):
+        raise HTTPException(403, "Demo identities cannot use plugins")
     if agent.status != "active" or not agent.is_active:
         return None
 

@@ -19,6 +19,7 @@ OPEN_ROUTES: set[tuple[str, str]] = {
     # Invite-gated in production, and a separately enabled development lab.
     ("POST", "/api/v1/workspaces"),
     ("POST", "/api/v1/workspaces/lab"),
+    ("POST", "/api/v1/workspaces/reviewer-demo"),
     # Root ping endpoint
     ("GET", "/"),
     # Health check — must be open for load-balancer probes
