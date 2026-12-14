@@ -56,3 +56,12 @@ RUN_INTEGRATION_TESTS=1 python -m pytest -q
 ```
 
 The benchmark report excludes request errors from valid decision denominators and latency. Review the error count alongside every rate. Historical benchmark files have not been regenerated. Benchmark callers need signing support before use with enforced profiles.
+
+## Production readiness
+
+- Use GET /api/v1/ready for traffic checks. Expect 200 and playground=postgresql after migration b3fc7d301e20. The existing /health endpoint remains a liveness check.
+- The migration adds an expiring state table. Only the application database role should have access. Never expose the table to browser clients. Expired rows become inaccessible immediately and are removed in batches on subsequent writes. Backups may retain old values.
+- Production rate limits and playground tests share PostgreSQL. Redis is still required for profiles configured through AGENTSHIELD_PROFILES. Signed requests must fail closed if that service is unavailable.
+- A rollout from Redis can interrupt a pending playground test. Let tests finish before maintenance. The previous release can run with the new table present. Do not drop the table during rollback.
+- Run tests/sandbox_smoke.py only against a disposable instance with synthetic data. Supply TEST_WORKSPACE_INVITE through the test process environment when invitation gating is enabled. Never use the production invite for CI.
+- Before handling sensitive workloads, verify backup restoration in staging, configure external alerts for readiness failures, and measure latency and database connection use at the expected request rate.

@@ -12,6 +12,8 @@ c = httpx.Client(base_url="http://127.0.0.1:8000/api/v1/", trust_env=False, time
 
 
 def post(route, data, headers=None):
+    if route == "workspaces" and os.getenv("TEST_WORKSPACE_INVITE"):
+        headers = {"X-Workspace-Invite": os.environ["TEST_WORKSPACE_INVITE"]}
     r = c.post(route, json=data, headers=headers)
     assert r.status_code == 200, (route, r.status_code)
     return r.json()

@@ -24,6 +24,7 @@ OPEN_ROUTES: set[tuple[str, str]] = {
     ("GET", "/"),
     # Health check — must be open for load-balancer probes
     ("GET", "/api/v1/health"),
+    ("GET", "/api/v1/ready"),
     # Rate-limited, stateless preview with no access to tenant resources.
     ("POST", "/api/v1/demo/preview"),
     # Token exchange — takes an API key, cannot require a JWT first

@@ -53,6 +53,7 @@ def serve(base, planner):
         with client.open(req, timeout=20) as response:
             return json.load(response)
 
+    delay = 2
     while True:
         try:
             if not token:
@@ -68,12 +69,21 @@ def serve(base, planner):
                         "reply": "Planning failed. Check the connector and model configuration."
                     }
                 post("workspaces/connector/" + job["id"] + "/proposal", proposal)
+            delay = 2
         except urllib.error.HTTPError as exc:
             if exc.code == 401 and token:
                 token = None
+            elif exc.code == 409:
+                print("Test expired or already processed. Waiting for the next request.", flush=True)
+            elif exc.code in {429, 500, 502, 503, 504}:
+                delay = min(60, delay * 2)
             else:
                 raise
-        time.sleep(2)
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            delay = min(60, delay * 2)
+        if delay > 2:
+            print(f"Gateway unavailable. Retrying in {delay}s.", flush=True)
+        time.sleep(delay)
 
 
 def validate(data):

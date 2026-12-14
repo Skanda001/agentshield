@@ -18,13 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.preview import MONEY, STATUS
 from app.core.config import settings
 from app.core.deps import get_current_agent, get_db
-from app.core.rate_limit import _get_redis, rate_limit
+from app.core.rate_limit import rate_limit
 from app.core.security import create_agent_token, generate_api_key, hash_api_key
 from app.db.models.agent import Agent
 from app.db.models.approval import Approval
 from app.db.models.tenant import Tenant
 from app.gateway.decision_pipeline import run as run_pipeline
 from app.gateway.guard import authorize
+from app.gateway.mailbox import Mailbox
 from app.gateway.playground import eligible, execute
 from app.gateway.tool_adapter import ToolCall
 from app.policy_engine.dsl import load_and_validate
@@ -320,7 +321,7 @@ class Proposal(BaseModel):
     resource_type: str | None = Field(None, max_length=80)
 
 
-async def mailbox(agent):
+async def mailbox(db, agent):
     if (
         "managed" not in agent.scopes
         or not agent.is_active
@@ -328,11 +329,9 @@ async def mailbox(agent):
         or "lab:worker" in agent.scopes
     ):
         raise HTTPException(403, "Managed workspace agent required")
-    redis = await _get_redis()
-    if redis is None:
-        raise HTTPException(503, "Playground unavailable")
+    store = Mailbox(db)
     version = hashlib.sha256(agent.api_key_hash.encode()).hexdigest()
-    return redis, f"play:{agent.tenant_id}:{agent.id}:{version}"
+    return store, f"play:{agent.tenant_id}:{agent.id}:{version}"
 
 
 async def selected(db, agent, agent_id):
@@ -342,16 +341,16 @@ async def selected(db, agent, agent_id):
     )
     if not target:
         raise HTTPException(404, "Agent unavailable")
-    return await mailbox(target)
+    return await mailbox(db, target)
 
 
 @router.get("/agents/{agent_id}/play")
 async def play_status(
     agent_id: UUID, db: DB, response: Response, agent: Agent = Depends(get_current_agent)
 ):
-    redis, key = await selected(db, agent, agent_id)
+    store, key = await selected(db, agent, agent_id)
     response.headers["Cache-Control"] = "no-store"
-    raw = await redis.get(key)
+    raw = await store.get(key)
     state = json.loads(raw) if raw else None
     approval = (state or {}).get("decision", {}).get("approval_id")
     if approval:
@@ -363,17 +362,17 @@ async def play_status(
             )
         )
     return {
-        "online": bool(await redis.exists(key + ":online")),
+        "online": bool(await store.exists(key + ":online")),
         "run": state,
     }
 
 
 @router.post("/agents/{agent_id}/play", dependencies=[Depends(rate_limit("play", 20, 60))])
 async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(get_current_agent)):
-    redis, key = await selected(db, agent, agent_id)
-    if not await redis.exists(key + ":online"):
+    store, key = await selected(db, agent, agent_id)
+    if not await store.exists(key + ":online"):
         raise HTTPException(409, "Start the connector first")
-    previous = json.loads(await redis.get(key) or "{}")
+    previous = json.loads(await store.get(key) or "{}")
     if previous.get("awaiting_review"):
         status = await db.scalar(
             select(Approval.status).where(
@@ -390,23 +389,22 @@ async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(g
         "message": payload.message,
         "stage": "Waiting for agent",
     }
-    if not await redis.set(key + ":busy", job["id"], nx=True, ex=60):
+    if not await store.begin(key, job["id"], json.dumps(job)):
         raise HTTPException(409, "A test is already running. Try again shortly.")
-    await redis.set(key, json.dumps(job), ex=60)
     return job
 
 
 @router.post("/connector/poll")
 async def poll(request: Request, db: DB, agent: Agent = Depends(get_current_agent)):
-    redis, key = await mailbox(agent)
-    await redis.set(key + ":online", "1", ex=12)
-    raw = await redis.get(key)
+    store, key = await mailbox(db, agent)
+    await store.set(key + ":online", "1", ex=12)
+    raw = await store.get(key)
     job = json.loads(raw) if raw else None
     if job and job.get("awaiting_review"):
-        await resume_sandbox(request, db, agent, redis, key, raw, job)
+        await resume_sandbox(request, db, agent, store, key, raw, job)
         return None
     if job and job["stage"] == "Waiting for agent":
-        if await redis.set(key + ":claim:" + job["id"], "1", nx=True, ex=65):
+        if await store.set(key + ":claim:" + job["id"], "1", nx=True, ex=65):
             return job
     return None
 
@@ -419,17 +417,17 @@ async def propose(
     db: DB,
     agent: Agent = Depends(get_current_agent),
 ):
-    redis, key = await mailbox(agent)
-    raw = await redis.get(key)
+    store, key = await mailbox(db, agent)
+    raw = await store.get(key)
     if (
         not raw
         or json.loads(raw)["id"] != str(job_id)
-        or not await redis.exists(key + ":claim:" + str(job_id))
+        or not await store.exists(key + ":claim:" + str(job_id))
     ):
         raise HTTPException(409, "Test expired")
     if len(json.dumps(payload.arguments)) > 8192:
         raise HTTPException(422, "Arguments too large")
-    if not await redis.set(key + ":used:" + str(job_id), "1", nx=True, ex=360):
+    if not await store.set(key + ":used:" + str(job_id), "1", nx=True, ex=360):
         raise HTTPException(409, "Proposal already submitted")
     job = json.loads(raw)
     job["reply"] = payload.reply
@@ -455,7 +453,7 @@ async def propose(
             job["awaiting_review"] = bool(
                 decision.verdict == "HITL" and decision.approval_id and eligible(job)
             )
-            job["output"] = await execute(redis, key, job, decision)
+            job["output"] = await execute(store, key, job, decision)
         except HTTPException as exc:
             if exc.status_code not in (403, 422):
                 raise
@@ -463,24 +461,11 @@ async def propose(
                 stage="Gateway rejected the proposal", tool=payload.tool, reason=str(exc.detail)
             )
     # Never overwrite a subsequent run, even if evaluation finishes late.
-    await redis.eval(
-        """
-        if redis.call('get',KEYS[1]) == ARGV[1] then
-          redis.call('set',KEYS[2],ARGV[2],'EX',300)
-          redis.call('del',KEYS[1])
-        end
-        return 1
-    """,
-        2,
-        key + ":busy",
-        key,
-        str(job_id),
-        json.dumps(job),
-    )
+    await store.finish(key, str(job_id), json.dumps(job))
     return {"received": True}
 
 
-async def resume_sandbox(request, db, agent, redis, key, raw, job):
+async def resume_sandbox(request, db, agent, store, key, raw, job):
     """Only the original connector can redeem the dashboard's approval."""
     original = job["decision"]
     approval_id = UUID(original["approval_id"])
@@ -493,7 +478,7 @@ async def resume_sandbox(request, db, agent, redis, key, raw, job):
     )
     if status != "approved":
         return
-    if not await redis.set(key + ":resume:" + job["id"], "1", nx=True, ex=360):
+    if not await store.set(key + ":resume:" + job["id"], "1", nx=True, ex=360):
         return
     args = {**job["arguments"], "_playground_id": job["id"], "_prompt": job["message"]}
     call = DecideRequest(
@@ -517,18 +502,7 @@ async def resume_sandbox(request, db, agent, redis, key, raw, job):
             ),
         )
         job["resume_verdict"] = result.response.verdict
-        job["output"] = await execute(redis, key, job, result.response, resumed=True)
+        job["output"] = await execute(store, key, job, result.response, resumed=True)
     except HTTPException:
         job["resume_verdict"] = "Gateway refused execution"
-    await redis.eval(
-        """
-        if redis.call('get',KEYS[1]) == ARGV[1] then
-            redis.call('set',KEYS[1],ARGV[2],'KEEPTTL')
-        end
-        return 1
-    """,
-        1,
-        key,
-        raw,
-        json.dumps(job),
-    )
+    await store.replace(key, raw, json.dumps(job))

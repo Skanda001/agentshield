@@ -10,5 +10,6 @@ from app.db.models.email import Email  # noqa: F401
 from app.db.models.kill_switch import KillSwitch  # noqa: F401
 from app.db.models.order import Order  # noqa: F401
 from app.db.models.payment import Payment  # noqa: F401
+from app.db.models.playground import PlaygroundState  # noqa: F401
 from app.db.models.policy import Policy, PolicyVersion  # noqa: F401
 from app.db.models.tenant import Tenant  # noqa: F401

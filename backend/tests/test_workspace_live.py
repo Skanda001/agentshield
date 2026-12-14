@@ -129,3 +129,18 @@ def test_public_reviewer(monkeypatch):
             ).status_code
             == 200
         )
+
+
+def test_production_limits_and_readiness(monkeypatch):
+    with client() as c:
+        monkeypatch.setattr(settings, "APP_ENV", "production")
+        monkeypatch.delenv("AGENTSHIELD_PROFILES", raising=False)
+        monkeypatch.setenv("WORKSPACE_INVITE", uuid4().hex)
+        assert c.get("ready").json()["status"] == "ready"
+        payload = {"name": "Trial", "owner": "Tester"}
+        for _ in range(6):
+            response = c.post("workspaces", json=payload)
+        assert response.status_code == 429
+        assert response.headers["retry-after"]
+        monkeypatch.setenv("AGENTSHIELD_SHADOW_MODEL", "/missing-model")
+        assert c.get("ready").status_code == 503

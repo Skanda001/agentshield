@@ -1,13 +1,17 @@
-"""Redis fixed-window limits with a bounded local fallback."""
+"""Shared PostgreSQL limits in production, Redis with local fallback in development."""
+
+import hashlib
 import logging
 from collections.abc import Callable, Coroutine
 from typing import Any
 
 import redis.asyncio as aioredis
 from fastapi import HTTPException, Request, status
+from sqlalchemy import text
 
 from app.core.config import settings
 from app.core.local_limit import permitted
+from app.db.session import AsyncSessionLocal
 
 logger = logging.getLogger(__name__)
 
@@ -39,17 +43,48 @@ def rate_limit(
     """Return a FastAPI dependency that enforces a fixed-window rate limit.
 
     Key  : ``rl:{key_prefix}:{client_ip}``
-    Uses : Redis INCR + EXPIRE (atomic enough for a soft limit).
-    On Redis failure: enforce a per-worker limit.
+    Production uses a shared, atomic PostgreSQL counter per route and client.
+    Development uses Redis with an in-process fallback.
 
     Args:
         key_prefix: Logical name for the limit (e.g. "token", "decide").
         max_calls: Maximum requests allowed in the window.
         window_seconds: Length of the fixed window in seconds.
     """
+
     async def _dependency(request: Request) -> None:
         # Let the ASGI server resolve forwarded addresses from trusted proxies.
         client_ip = request.client.host if request.client else "unknown"
+        if settings.APP_ENV == "production":
+            slot = "limit:" + key_prefix + ":" + hashlib.sha256(client_ip.encode()).hexdigest()
+            async with AsyncSessionLocal() as db:
+                count = await db.scalar(
+                    text("""
+                    INSERT INTO playground_state(slot,payload,expires)
+                    VALUES(:key,'1',clock_timestamp()+:seconds * interval '1 second')
+                    ON CONFLICT(slot) DO UPDATE SET
+                      payload=CASE WHEN playground_state.expires<=statement_timestamp()
+                        THEN '1' ELSE CAST(CAST(playground_state.payload AS bigint)+1 AS text) END,
+                      expires=CASE WHEN playground_state.expires<=statement_timestamp()
+                        THEN excluded.expires ELSE playground_state.expires END
+                    RETURNING CAST(payload AS bigint)
+                """),
+                    {"key": slot, "seconds": window_seconds},
+                )
+                if count == 1:
+                    await db.execute(
+                        text("""
+                        DELETE FROM playground_state WHERE slot IN (
+                        SELECT slot FROM playground_state WHERE expires<=now()
+                        ORDER BY expires LIMIT 50 FOR UPDATE SKIP LOCKED)
+                    """)
+                    )
+                await db.commit()
+            if count > max_calls:
+                raise HTTPException(
+                    429, "Rate limit exceeded", headers={"Retry-After": str(window_seconds)}
+                )
+            return
         redis = await _get_redis()
         redis_key = f"rl:{key_prefix}:{client_ip}"
         try:
@@ -58,7 +93,9 @@ def rate_limit(
             count = await redis.eval(
                 "local n=redis.call('INCR',KEYS[1]); "
                 "if redis.call('TTL',KEYS[1])<0 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end; return n",
-                1, redis_key, window_seconds,
+                1,
+                redis_key,
+                window_seconds,
             )
             if count > max_calls:
                 # Read the remaining TTL so we can report it in Retry-After
