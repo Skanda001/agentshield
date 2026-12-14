@@ -89,7 +89,7 @@ function Login() {
               <a className="block mt-3 text-emerald-300" href="/login?create=workspace">Create workspace</a>
             </p>
             <a href="/?demo=dashboard" className="btn-ghost w-full py-2.5 text-sm flex justify-center">
-              {import.meta.env.DEV || import.meta.env.VITE_LIVE_AGENT_LAB==="true" ? "Live agent demo" : "Open sample dashboard"}
+              Open reviewer dashboard
             </a>
           </div>
         </div>

@@ -59,6 +59,7 @@ function KeyCard({ item }: { item: Issued }) {
 }
 export function Signup() {
   const { login } = useAuth();
+  const hosted = !["localhost","127.0.0.1","[::1]"].includes(location.hostname);
   const [issued, set] = useState<Issued>();
   const [busy, wait] = useState(false);
   const [error, fail] = useState("");
@@ -68,8 +69,8 @@ export function Signup() {
         <a href="/login">← Sign in</a>
         <h1 className="text-2xl font-bold my-5">Create workspace</h1>
         <p className="text-slate-400 mb-4">
-          Your owner key signs you in and manages agents. Give each agent a
-          separate key.
+          {hosted ? "Permanent workspaces are invite-only. Ask the AgentShield administrator for the code." : "Save your owner key to sign in and manage agents."}
+          <a href="/?demo=dashboard" className="block mt-3 text-emerald-300">Open reviewer dashboard without a code →</a>
         </p>
         <form
           className="space-y-4"
@@ -130,8 +131,8 @@ export function Signup() {
                 />
               </label>
               <label className="block">
-                Invitation code (required in production)
-                <input type="password" className="input w-full" name="invite" />
+                {hosted?"Invitation code":"Invitation code (optional in local lab)"}
+                <input type="password" required={hosted} className="input w-full" name="invite" />
               </label>
             </>
           )}

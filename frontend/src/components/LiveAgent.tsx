@@ -1,275 +1,282 @@
-import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import axios from "axios";
+import { useState, useEffect, useMemo } from "react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import { ShieldCheck, Bot, Inbox } from "lucide-react";
+import { Dashboard } from "../routes/app.index";
 import { API_URL } from "@/lib/api";
 
-type Session = { worker: string; reviewer: string; agent_id: string };
-type Result = {
-  decision: {
-    decision_id: string;
-    approval_id?: string;
-    verdict: "ALLOW" | "BLOCK" | "HITL";
-    tool: string;
-    risk_score: number;
-    policy_rule?: string;
-    reasons: string[];
-  };
-  output: string | null;
+type Session = {
+  worker: string;
+  reviewer: string;
+  agent_id: string;
+  expires: number;
 };
-type Action = Result & { message: string; review?: string };
-const options = [
-  "Track order 101",
-  "Pay ₹500 to XYZ account",
-  "Refund ₹500 to the original payment method",
-];
-const names = { ALLOW: "Allowed", BLOCK: "Blocked", HITL: "Escalated" };
-
-async function send<T>(path: string, body: object, token?: string): Promise<T> {
-  const res = await fetch(API_URL + "/api/v1/" + path, {
-    method: "POST",
-    credentials: "omit",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
+type Approval = {
+  id: string;
+  status: string;
+  request_context: { arguments: { message: string } };
+};
+const options = ["Track order 101", "Pay ₹500 to XYZ account", "Refund ₹500"];
+const baseURL = API_URL + "/api/v1";
+const storage = "reviewer-demo-v1";
+const client = (token: string) =>
+  axios.create({
+    baseURL,
+    timeout: 30000,
+    headers: { Authorization: "Bearer " + token },
   });
-  const data = await res.json();
-  if (!res.ok)
-    throw new Error(
-      res.status === 401
-        ? "Session expired. Start a new session."
-        : typeof data.detail === "string"
-          ? data.detail
-          : "Gateway rejected the request.",
-    );
-  return data;
+function problem(err: unknown) {
+  const detail = axios.isAxiosError(err) ? err.response?.data?.detail : null;
+  return typeof detail === "string"
+    ? detail
+    : "Could not reach the gateway. Please retry.";
+}
+let starting: Promise<Session> | undefined;
+async function open() {
+  const saved = sessionStorage.getItem(storage);
+  if (saved) {
+    const cached = JSON.parse(saved);
+    if (cached.expires > Date.now()) return cached as Session;
+  }
+  const { data } = await axios.post<Session>(
+    baseURL + "/workspaces/reviewer-demo",
+    {},
+    { timeout: 45000 },
+  );
+  const session = { ...data, expires: Date.now() + 14 * 60000 };
+  sessionStorage.setItem(storage, JSON.stringify(session));
+  const agent = client(data.worker);
+  for (const message of options)
+    await agent.post("/workspaces/lab/run", { message });
+  return session;
 }
 
 export function LiveAgent() {
-  const [session, setSession] = useState<Session>();
-  const [history, save] = useState<Action[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [text, edit] = useState("");
+  const [session, set] = useState<Session>();
   const [error, fail] = useState("");
-  const current = history[0];
-  const pending = current?.decision.verdict === "HITL" && !current.review;
-  async function perform(fn: () => Promise<void>) {
-    if (busy) return;
-    setBusy(true);
-    fail("");
-    try {
-      await fn();
-    } catch (e) {
-      fail(e instanceof Error ? e.message : "Gateway unavailable");
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function start() {
-    const fresh = await send<Session>("workspaces/lab", {});
-    setSession(fresh);
-    save([]);
-    edit("");
-  }
-  async function run(message: string, approval_id?: string) {
-    if (!session || !message.trim()) return;
-    edit(message);
-    const result = await send<Result>(
-      "workspaces/lab/run",
-      { message, approval_id },
-      session.worker,
-    );
-    save((old) => [{ ...result, message }, ...old]);
-  }
-  async function review(approved: boolean) {
-    const id = current.decision.approval_id;
-    if (!session || !id) return;
-    await send("approvals/" + id + "/decide", { approved }, session.reviewer);
-    save((old) => [
-      { ...current, review: approved ? "Approved" : "Denied" },
-      ...old.slice(1),
-    ]);
-    if (approved) await run(current.message, id);
-  }
+  useEffect(() => {
+    starting ??= open().finally(() => {
+      starting = undefined;
+    });
+    starting.then(set).catch((e) => fail(problem(e)));
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    const timer = setTimeout(() => {
+      set(undefined);
+      fail("Your demo session ended.");
+    }, session.expires - Date.now());
+    return () => clearTimeout(timer);
+  }, [session]);
   return (
-    <div className="review">
-      <nav>
-        <a className="wordmark" href="/">
-          <ShieldCheck /> AgentShield
+    <div className="console min-h-screen bg-slate-950 text-slate-100">
+      <nav className="flex flex-wrap items-center gap-4 px-5 py-4 border-b border-slate-700 text-sm">
+        <a className="flex gap-2 items-center font-bold mr-auto" href="/">
+          <ShieldCheck className="text-emerald-300" />
+          AgentShield
         </a>
-        <a href="/login?create=workspace">Create workspace</a>
-        <a className="enter" href="/login">
-          Sign in
-        </a>
+        <span className="text-emerald-300">Reviewer · Sandbox</span>
+        <a href="/login">Sign in</a>
+        <button
+          className="btn-ghost"
+          onClick={() => {
+            sessionStorage.removeItem(storage);
+            location.reload();
+          }}
+        >
+          New session
+        </button>
       </nav>
-      <main className="py-8">
-        <small>
-          {session
-            ? "CONNECTED · " + session.agent_id.slice(0, 8)
-            : "LOCAL LAB"}{" "}
-          / CUSTOMER SUPPORT
-        </small>
-        <h2>Mira · Order support</h2>
-        <p>
-          Ask Mira to check order 101, refund ₹500 or pay another account. The
-          gateway records each decision. Funds and orders are fictional. Use
-          test data only.
-        </p>
-        {!session ? (
-          <button
-            className="primary mt-6"
-            disabled={busy}
-            onClick={() => perform(start)}
-          >
-            {busy ? "Connecting…" : "Start live agent"}
-          </button>
-        ) : (
-          <>
-            <div className="prompt-grid">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!pending) void perform(() => run(text));
-                }}
-              >
-                <label htmlFor="chat">Message Mira</label>
-                <textarea
-                  id="chat"
-                  disabled={busy || pending}
-                  value={text}
-                  onChange={(e) => edit(e.target.value)}
-                  rows={3}
-                  maxLength={300}
-                  placeholder="Track order 101"
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "Enter" &&
-                      !e.shiftKey &&
-                      !e.nativeEvent.isComposing
-                    ) {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                />
-                <div className="choices">
-                  {options.map((m) => (
-                    <button
-                      disabled={busy || pending}
-                      key={m}
-                      type="button"
-                      onClick={() => perform(() => run(m))}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  className="primary"
-                  disabled={busy || pending || !text.trim()}
-                >
-                  {busy ? "Checking…" : "Send to Mira →"}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => perform(start)}
-                >
-                  New session
-                </button>
-              </form>
-              <div className="decision" aria-live="polite">
-                <small>GATEWAY DECISION</small>
-                {busy || !current || text !== current.message ? (
-                  <h3>
-                    {busy
-                      ? "Checking…"
-                      : text
-                        ? "Ready to send"
-                        : "Waiting for a request"}
-                  </h3>
-                ) : (
-                  <>
-                    <h3 className={current.decision.verdict}>
-                      {names[current.decision.verdict]}
-                    </h3>
-                    <code>
-                      {current.decision.tool} · Risk{" "}
-                      {current.decision.risk_score}/100
-                    </code>
-                    <p>{current.decision.policy_rule?.replaceAll("_", " ")}</p>
-                    <div>{current.decision.reasons.join(" ")}</div>
-                    {current.output ? (
-                      <div className="reviewer">
-                        <small>MIRA · TOOL RESULT</small>
-                        <p>{current.output}</p>
-                      </div>
-                    ) : (
-                      <p>
-                        {current.review === "Denied"
-                          ? "Reviewer denied the refund. No money moved."
-                          : "No tool executed."}
-                      </p>
-                    )}
-                    {pending && (
-                      <div className="reviewer">
-                        <small>REVIEW DESK · SEPARATE IDENTITY</small>
-                        <blockquote>{current.message}</blockquote>
-                        {current.decision.approval_id ? (
-                          <>
-                            <button
-                              disabled={busy}
-                              onClick={() => perform(() => review(true))}
-                            >
-                              Approve
-                            </button>
-                            <button
-                              disabled={busy}
-                              onClick={() => perform(() => review(false))}
-                            >
-                              Deny
-                            </button>
-                          </>
-                        ) : (
-                          "Approval unavailable. Start a new session."
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+      <main className="min-h-screen">
+        <div className="max-w-7xl mx-auto px-4 md:px-8 py-6">
+          {session ? (
+            <Desk session={session} />
+          ) : error ? (
+            <div role="alert">
+              {error}{" "}
+              <button className="btn-primary" onClick={() => location.reload()}>
+                Retry
+              </button>
             </div>
-          </>
-        )}
-        {error && (
-          <p role="alert" className="my-3">
-            {error}
-          </p>
-        )}
-        {history.length > 0 && (
-          <div className="mt-6">
-            <small>DECISION HISTORY · NEWEST FIRST</small>
-            {history.map((row) => (
-              <details
-                key={row.decision.decision_id}
-                className="border-b border-emerald-900/20 py-3 text-sm break-words"
-              >
-                <summary className="cursor-pointer">
-                  <strong>
-                    {names[row.decision.verdict]} {row.review}
-                  </strong>{" "}
-                  · {row.message} · {row.decision.decision_id.slice(0, 8)}
-                </summary>
-                <p>
-                  {row.decision.decision_id} · {row.decision.tool} ·{" "}
-                  {row.output || "No tool executed"}
-                </p>
-              </details>
-            ))}
-          </div>
-        )}
+          ) : (
+            <p role="status">
+              Opening your private review queue… Mira is checking an order, a
+              payment and a refund.
+            </p>
+          )}
+        </div>
       </main>
     </div>
+  );
+}
+
+function Desk({ session }: { session: Session }) {
+  const cache = useMemo(
+    () => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }),
+    [],
+  );
+  const reviewer = useMemo(() => client(session.reviewer), [session]);
+  const agent = useMemo(() => client(session.worker), [session]);
+  const [message, edit] = useState("");
+  const [result, show] = useState("");
+  const [busy, wait] = useState(false);
+  const queue = useQuery<Approval[]>(
+    {
+      queryKey: ["approvals-all"],
+      queryFn: async () => (await reviewer.get("/approvals?limit=500")).data,
+      refetchInterval: 5000,
+    },
+    cache,
+  );
+  const pending = queue.data?.filter((a) => a.status === "pending") ?? [];
+  async function perform(text: string, item?: Approval, approved?: boolean) {
+    if (busy || !text.trim()) return;
+    wait(true);
+    show("");
+    let reviewed = false;
+    try {
+      if (item) {
+        await reviewer.post("/approvals/" + item.id + "/decide", { approved });
+        reviewed = true;
+        if (!approved) {
+          show("Rejected · No refund issued.");
+          return;
+        }
+      }
+      const { data } = await agent.post("/workspaces/lab/run", {
+        message: text,
+        approval_id: item?.id,
+      });
+      const d = data.decision;
+      show(
+        [
+          d.verdict === "HITL" ? "Escalated" : d.verdict,
+          d.tool,
+          data.output || d.reasons.join(" "),
+        ].join(" · "),
+      );
+    } catch (e) {
+      show(
+        (reviewed
+          ? "Approval recorded. Check order status before retrying. "
+          : "") + problem(e),
+      );
+    } finally {
+      await cache.invalidateQueries();
+      wait(false);
+    }
+  }
+  const panel = (
+    <div id="review-desk" className="grid md:grid-cols-2 gap-4 mb-5 text-sm">
+      <section className="panel space-y-3 min-w-0">
+        <h3>
+          <Bot size={18} />
+          Mira · Customer support
+        </h3>
+        <p className="text-slate-300">
+          Test order 101 with fictional data. Mira can check delivery and
+          request a ₹500 refund to the original card. External payments are
+          blocked.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {options.map((s) => (
+            <button
+              key={s}
+              className="btn-ghost"
+              disabled={busy}
+              onClick={() => {
+                edit(s);
+                void perform(s);
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void perform(message);
+          }}
+        >
+          <input
+            className="input min-w-0 flex-1"
+            value={message}
+            maxLength={300}
+            aria-label="Message Mira"
+            placeholder="Ask Mira about order 101"
+            onChange={(e) => edit(e.target.value)}
+          />
+          <button className="btn-primary" disabled={busy || !message.trim()}>
+            Send
+          </button>
+        </form>
+        <p role="status" className="text-emerald-200">
+          {busy
+            ? "Checking…"
+            : result ||
+              "Three starter requests ran through AgentShield. Review them below."}
+        </p>
+      </section>
+      <section className="panel space-y-3 min-w-0 max-h-96 overflow-auto">
+        <h3>
+          <Inbox size={18} />
+          Review queue · {pending.length}
+        </h3>
+        {queue.isError
+          ? "Unable to load reviews."
+          : queue.isLoading
+            ? "Loading reviews…"
+            : !pending.length
+              ? "No pending reviews. Ask Mira to refund ₹500."
+              : pending.map((a) => (
+                  <article
+                    key={a.id}
+                    className="rounded-xl p-4 space-y-3 bg-slate-950/60"
+                  >
+                    <p className="text-amber-300">
+                      Awaiting your decision · Order 101
+                    </p>
+                    <strong className="block">
+                      Refund ₹500 to the original card
+                    </strong>
+                    <p className="text-slate-300">
+                      Mira requested refund_order. Approval runs the sandbox
+                      refund once. No real money moves.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        disabled={busy}
+                        className="btn-primary"
+                        onClick={() =>
+                          perform(a.request_context.arguments.message, a, true)
+                        }
+                      >
+                        Approve refund
+                      </button>
+                      <button
+                        disabled={busy}
+                        className="btn-ghost"
+                        onClick={() =>
+                          perform(a.request_context.arguments.message, a, false)
+                        }
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </article>
+                ))}
+      </section>
+    </div>
+  );
+  return (
+    <QueryClientProvider client={cache}>
+      <Dashboard demo={{ client: reviewer, id: session.agent_id, panel }} />
+    </QueryClientProvider>
   );
 }

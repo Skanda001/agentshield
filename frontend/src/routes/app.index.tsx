@@ -23,7 +23,7 @@ import VerdictBadge from "@/components/VerdictBadge";
 import { api } from "@/lib/api";
 
 export const Route = createFileRoute("/app/")({
-  component: Dashboard,
+  component: () => <Dashboard />,
 });
 
 type Decision = {
@@ -57,7 +57,12 @@ type DecisionStats = {
   block: number;
 };
 
-function Dashboard() {
+export function Dashboard({
+  demo,
+}: {
+  demo?: { client: typeof api; id: string; panel: React.ReactNode };
+}) {
+  const client = demo?.client ?? api;
   const [expandedDecisionId, setExpandedDecisionId] = useState<string | null>(
     null,
   );
@@ -69,7 +74,7 @@ function Dashboard() {
     data: stats = { total: 0, allow: 0, escalate: 0, block: 0 },
   } = useQuery<DecisionStats>({
     queryKey: ["decisions-stats"],
-    queryFn: async () => (await api.get("/decisions/stats")).data,
+    queryFn: async () => (await client.get("/decisions/stats")).data,
     refetchInterval: 3000,
     placeholderData: keepPreviousData,
   });
@@ -82,7 +87,7 @@ function Dashboard() {
     data: decisions = [],
   } = useQuery<Decision[]>({
     queryKey: ["decisions", "dashboard", 200],
-    queryFn: async () => (await api.get("/decisions?limit=200")).data,
+    queryFn: async () => (await client.get("/decisions?limit=200")).data,
     refetchInterval: 3000,
     placeholderData: keepPreviousData,
   });
@@ -93,7 +98,7 @@ function Dashboard() {
     data: approvals = [],
   } = useQuery<Approval[]>({
     queryKey: ["approvals-all"],
-    queryFn: async () => (await api.get("/approvals?limit=500")).data,
+    queryFn: async () => (await client.get("/approvals?limit=500")).data,
     refetchInterval: 5000,
     placeholderData: keepPreviousData,
   });
@@ -107,7 +112,10 @@ function Dashboard() {
 
   const directory = useQuery<{ id: string; name: string }[]>({
     queryKey: ["agent-directory"],
-    queryFn: async () => (await api.get("/agents")).data,
+    queryFn: async () =>
+      demo
+        ? [{ id: demo.id, name: "Mira" }]
+        : (await client.get("/agents")).data,
     refetchInterval: 15000,
   });
   const agents = directory.data ?? [];
@@ -144,7 +152,7 @@ function Dashboard() {
     <div className="ops">
       <div className="dash-line hero-title">
         <div>
-          <h2>Security overview</h2>
+          <h2>{demo ? "Reviewer dashboard" : "Security overview"}</h2>
           <p className="muted">
             {stale
               ? "Some data is unavailable. Refresh to retry."
@@ -153,35 +161,47 @@ function Dashboard() {
                 : "Loading workspace…"}
           </p>
         </div>
-        <Link className="review-link" to="/app/approvals">
-          <Clock3 size={16} /> Review queue{" "}
-          <b>{approvalError || queueLoading ? "—" : counts.pending}</b>
-          <ArrowUpRight size={15} />
-        </Link>
+        {demo ? (
+          <a href="#review-desk" className="review-link">
+            <Clock3 size={16} />
+            Review queue <b>{counts.pending}</b>
+          </a>
+        ) : (
+          <Link className="review-link" to="/app/approvals">
+            <Clock3 size={16} /> Review queue{" "}
+            <b>{approvalError || queueLoading ? "—" : counts.pending}</b>
+            <ArrowUpRight size={15} />
+          </Link>
+        )}
       </div>
-      <div className="ops-tabs">
-        {["Overview", "Agents", "Audit & stream"].map((name) => (
-          <button
-            key={name}
-            aria-pressed={tab === name}
-            onClick={() => select(name)}
-          >
-            {name}
-            {name === "Agents" && directory.data && (
-              <span>{agents.length}</span>
-            )}
-          </button>
-        ))}
-      </div>
-      <div hidden={tab !== "Agents"}>
-        <AgentManager />
-        <Enrollment />
-      </div>
-      {tab === "Audit & stream" && (
-        <div className="audit-grid">
-          <AuditStatusCard />
-          <LiveStream />
-        </div>
+      {!demo && (
+        <>
+          {" "}
+          <div className="ops-tabs">
+            {["Overview", "Agents", "Audit & stream"].map((name) => (
+              <button
+                key={name}
+                aria-pressed={tab === name}
+                onClick={() => select(name)}
+              >
+                {name}
+                {name === "Agents" && directory.data && (
+                  <span>{agents.length}</span>
+                )}
+              </button>
+            ))}
+          </div>
+          <div hidden={tab !== "Agents"}>
+            <AgentManager />
+            <Enrollment />
+          </div>
+          {tab === "Audit & stream" && (
+            <div className="audit-grid">
+              <AuditStatusCard />
+              <LiveStream />
+            </div>
+          )}
+        </>
       )}
       {tab === "Overview" && (
         <>
@@ -218,6 +238,7 @@ function Dashboard() {
               </button>
             ))}
           </div>
+          {demo?.panel}
           <div className="ops-middle">
             {rowsError || rowsLoading ? (
               <div className="panel">
@@ -232,7 +253,11 @@ function Dashboard() {
                   <Bot size={18} />
                   Agent activity
                 </h3>
-                <button onClick={() => select("Agents")}>Manage ↗</button>
+                {demo ? (
+                  <a href="#review-desk">Ask Mira ↗</a>
+                ) : (
+                  <button onClick={() => select("Agents")}>Manage ↗</button>
+                )}
               </div>
               <p className="muted">
                 Requests by agent · latest {decisions.length}
@@ -245,9 +270,11 @@ function Dashboard() {
                   <strong>
                     {rowsLoading ? "Loading…" : "No agent calls yet"}
                   </strong>
-                  <button onClick={() => select("Agents")}>
-                    Connect an agent →
-                  </button>
+                  {!demo && (
+                    <button onClick={() => select("Agents")}>
+                      Connect an agent →
+                    </button>
+                  )}
                 </div>
               ) : (
                 [...new Set(decisions.map((d) => d.agent_id))]
