@@ -5,6 +5,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.risk_engine.catalog import strongest
 from app.core.config import settings
 from app.core.deps import get_current_agent, get_db
 
@@ -171,7 +172,7 @@ async def simulate_policy(
             action=sig.action,
             resource_type=sig.resource_type,
             arguments=payload.arguments,
-            data_classification=payload.data_classification or sig.pii_classification,
+            data_classification=strongest(payload.data_classification, sig.pii_classification),
         )
         if eval_result.matched_rule:
             policy_rule = eval_result.matched_rule

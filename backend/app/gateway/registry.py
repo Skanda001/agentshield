@@ -1,3 +1,4 @@
+from app.risk_engine.catalog import strongest
 from app.gateway.identity import Denied
 
 
@@ -19,5 +20,5 @@ def resolve(item, payload, scopes):
         if not isinstance(value, str) or value not in choices:
             raise Denied("Resource outside permitted set")
     payload.resource_type = resource
-    payload.data_classification = rule["classification"]
+    payload.data_classification = strongest(rule["classification"], payload.data_classification)
     return rule

@@ -9,6 +9,8 @@ from typing import Any
 from app.detection.injection.heuristics import detect as detect_injection
 from app.detection.injection.monitor import predict
 from app.detection.pii.presidio_wrapper import detect as detect_pii
+from app.core.constants import ALLOW_MAX
+from app.risk_engine.catalog import TOOLS
 from app.schemas.decision import Signal
 
 # ─── Knowledge tables ─────────────────────────────────────────
@@ -24,11 +26,6 @@ RESOURCE_SENSITIVITY = {
     "public": 0, "order": 5, "product": 5,
     "invoice": 15, "customer": 25, "payment": 30,
     "credential": 35, "audit": 20,
-}
-
-EXTERNAL_DESTINATIONS = {
-    "email", "http", "webhook", "websearch", "browser",
-    "scrape", "post", "upload",
 }
 
 HIGH_VOLUME_THRESHOLD = 50
@@ -48,55 +45,6 @@ PII_EXTERNAL_BONUS = {
 
 
 # ─── Helpers ──────────────────────────────────────────────────
-
-def infer_action(tool: str) -> str:
-    name = tool.lower()
-    # High-impact destructive & financial actions
-    for verb in ("delete", "remove", "erase", "wipe", "destroy", "purge", "drop"):
-        if verb in name:
-            return "delete"
-    for verb in ("wire", "transfer", "payout"):
-        if verb in name:
-            return "transfer" if verb != "wire" else "wire"
-    for verb in ("refund",):
-        if verb in name:
-            return "refund"
-    for verb in ("send", "dispatch", "mail", "post"):
-        if verb in name:
-            return "send"
-    for verb in ("execute", "exec", "eval", "run"):
-        if verb in name:
-            return "execute"
-    for verb in ("admin", "privilege", "grant", "revoke"):
-        if verb in name:
-            return "admin"
-    for verb in ("update", "modify", "edit", "write", "set"):
-        if verb in name:
-            return "update"
-    for verb in ("create", "add", "insert", "new"):
-        if verb in name:
-            return "create"
-    for verb in ("list", "query", "find", "search"):
-        if verb in name:
-            return "list"
-    for verb in ("read", "get", "fetch", "lookup", "view"):
-        if verb in name:
-            return "read"
-    return "read"
-
-
-def infer_resource_type(tool: str, explicit: str | None) -> str:
-    if explicit:
-        return explicit.lower()
-    name = tool.lower()
-    for resource in ("customer", "user", "client", "account", "order", "product", "invoice", "payment",
-                     "credential", "audit", "email"):
-        if resource in name:
-            return "customer" if resource in ("user", "client", "account") else resource
-    if any(k in name for k in ("transfer", "fund", "balance", "bank", "account", "wire", "refund")):
-        return "payment"
-    return "public"
-
 
 def estimate_volume(arguments: dict[str, Any]) -> int:
     for key in ("count", "limit", "max_results", "page_size"):
@@ -133,18 +81,25 @@ def extract_signals(
 ) -> SignalResult:
     signals: list[Signal] = []
 
-    action = infer_action(tool)
-    resource_type = infer_resource_type(tool, resource_type_explicit)
+    action, resource_type = TOOLS.get(tool, ("unknown", "unknown"))
+    if action == "unknown":
+        signals.append(Signal(name="unknown_tool", value=tool, points=ALLOW_MAX + 1,
+                              reason="Unregistered tool requires human review"))
 
     # 1. Action risk
-    action_points = ACTION_RISK.get(action, 10)
+    action_points = ACTION_RISK.get(action, 0)
     signals.append(Signal(
         name="action_risk", value=action, points=action_points,
         reason=f"Action '{action}' risk weight is {action_points}",
     ))
 
     # 2. Resource sensitivity
-    resource_points = RESOURCE_SENSITIVITY.get(resource_type, 5)
+    resource_points = RESOURCE_SENSITIVITY.get(resource_type, 0)
+    # A hint can add risk, but cannot change which resource policy applies.
+    hinted = RESOURCE_SENSITIVITY.get((resource_type_explicit or "").lower(), 0)
+    if hinted > resource_points:
+        signals.append(Signal(name="additional_sensitivity", value=resource_type_explicit,
+                              points=hinted - resource_points, reason="Higher caller sensitivity"))
     signals.append(Signal(
         name="resource_sensitivity", value=resource_type, points=resource_points,
         reason=f"Resource '{resource_type}' sensitivity is {resource_points}",
@@ -170,9 +125,9 @@ def extract_signals(
             destination_points = 15
             destination_reason = f"External destination via '{key}' = {v[:60]}"
             break
-    if any(k in tool.lower() for k in EXTERNAL_DESTINATIONS) and destination_points == 0:
+    if action == "send" and destination_points == 0:
         destination_points = 10
-        destination_reason = f"Tool name suggests external effect ('{tool}')"
+        destination_reason = f"Registered outbound tool ('{tool}')"
     signals.append(Signal(
         name="external_destination", value=destination_reason,
         points=destination_points, reason=destination_reason,

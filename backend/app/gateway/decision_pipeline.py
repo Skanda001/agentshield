@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.risk_engine.catalog import strongest
 from app.audit import chain as audit_chain
 from app.core.crypto import canonical_json, hmac_sha256_hex
 from app.db.models.agent import Agent
@@ -244,7 +245,7 @@ async def run(
             action=sig.action,
             resource_type=sig.resource_type,
             arguments=normalized.arguments,
-            data_classification=data_classification or sig.pii_classification,
+            data_classification=strongest(data_classification, sig.pii_classification),
         )
         if eval_result.matched_rule:
             policy_id = policy.id
