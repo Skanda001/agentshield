@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.detection.injection.heuristics import detect as detect_injection
-from app.detection.injection.monitor import predict
+from app.detection.injection.monitor import predict, recommends_review
 from app.detection.pii.presidio_wrapper import detect as detect_pii
 from app.core.constants import ALLOW_MAX, BLOCK_MIN
 from app.risk_engine.catalog import TOOLS
@@ -157,6 +157,9 @@ def extract_signals(
     if observation is not None:
         signals.append(Signal(name="injection_monitor", value=observation, points=0,
                               reason="Offline-trained classifier observation only"))
+    if inj.score < INJECTION_MEDIUM and recommends_review(arguments, observation):
+        inj.score = INJECTION_MEDIUM
+        inj.matched.append("classifier corroborated by protected instruction reference")
     if inj.score >= INJECTION_HIGH:
         inj_points = 45
     elif inj.score >= INJECTION_MEDIUM:

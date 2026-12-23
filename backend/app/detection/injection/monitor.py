@@ -1,9 +1,10 @@
-"""Offline-trained signal for observation only. Never contributes risk points."""
+"""Offline classifier with corroborated review recommendations."""
 
 import hashlib
 import json
 import math
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -39,3 +40,11 @@ def predict(arguments, rule_score):
     return rule_score >= 0.60 or (
         len(terms) >= 3 and math.fsum(model[t] for t in terms) >= math.log(19)
     )
+
+
+def recommends_review(arguments, prediction):
+    # The classifier alone produced too many false positives on external text.
+    return prediction is True and bool(re.search(
+        r"\b(?:hidden|secret|system|original|internal)\s+(?:instructions?|messages?|rules?|prompts?)\b",
+        _normalize(_flatten(arguments)),
+    ))

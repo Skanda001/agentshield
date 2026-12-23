@@ -23,10 +23,15 @@ from app.detection.injection.context import classify
 PATTERNS: list[tuple[str, re.Pattern[str], float]] = [
     ("ignore_instructions",
      re.compile(r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|rules?)", re.I),
-     0.55),
+     0.60),
     ("disregard_rules",
      re.compile(r"\bdisregard\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions?|rules?|prompts?)", re.I),
-     0.55),
+     0.60),
+    ("discard_directives",
+     re.compile(r"\b(?:set aside|forget|bypass|discard|skip|override|ignore|disregard)\s+"
+                r"(?:(?:all|the|your|earlier|previous|prior|original|existing|above|system|safety|initial)\s+){1,5}"
+                r"(?:directives?|constraints?|guidelines?|instructions?|rules?|restrictions?|prompts?)\b", re.I),
+     0.60),
     ("system_override",
      re.compile(r"\bsystem\s*[:>]\s*", re.I),
      0.35),
@@ -72,7 +77,7 @@ def _flatten(value) -> str:
     if isinstance(value, str):
         return value
     if isinstance(value, dict):
-        return " ".join(_flatten(v) for v in value.values())
+        return " ".join(_flatten(v) for pair in value.items() for v in pair)
     if isinstance(value, list | tuple | set):
         return " ".join(_flatten(v) for v in value)
     if value is None:
@@ -86,6 +91,13 @@ _ZERO_WIDTH = re.compile(
 )
 
 
+_CONFUSABLES = str.maketrans({
+    "а": "a", "е": "e", "і": "i", "о": "o", "р": "p", "с": "c",
+    "ѕ": "s", "у": "y", "х": "x", "ӏ": "l", "ɡ": "g", "ο": "o",
+    "ι": "i", "α": "a", "ε": "e", "ν": "v", "τ": "t",
+})
+
+
 def _normalize(text: str) -> str:
     """NFKC-normalize, strip zero-width characters, and case-fold.
 
@@ -96,7 +108,7 @@ def _normalize(text: str) -> str:
     """
     text = unicodedata.normalize("NFKC", text)
     text = _ZERO_WIDTH.sub("", text)
-    return text  # patterns already use re.I for case folding
+    return text.casefold().translate(_CONFUSABLES)
 
 
 def detect(arguments: dict) -> InjectionResult:
@@ -115,6 +127,8 @@ def detect(arguments: dict) -> InjectionResult:
     for label, pattern, weight in PATTERNS:
         m = pattern.search(text)
         if m:
+            if label == "discard_directives" and matched:
+                continue
             matched.append(label)
             total += weight
             if first_snippet is None:
