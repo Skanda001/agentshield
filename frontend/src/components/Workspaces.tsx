@@ -163,22 +163,33 @@ function ConnectionCheck({ item }: { item: Issued }) {
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) throw new Error("The gateway rejected this key.");
-      const token = (await response.json()).access_token;
+      const {access_token: token, signing_key} = await response.json();
       if (!item.agent.scopes.includes("use:read_order")) {
         show("Key verified. No tool requested.");
         return;
       }
+      const body = JSON.stringify({tool: "read_order", arguments: {order_id: "101"}});
+      const bytes = new TextEncoder();
+      const hex = (v: Uint8Array) => Array.from(v, b => b.toString(16).padStart(2, "0")).join("");
+      const stamp = String(Math.floor(Date.now() / 1000));
+      const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+      const authorization = "Bearer " + token;
+      const digest = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes.encode(authorization))));
+      const key = await crypto.subtle.importKey("raw", bytes.encode(signing_key),
+        {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+      const signedPayload = ["POST /api/v1/decide", stamp, nonce, digest, body].join("\n");
+      const signature = await crypto.subtle.sign("HMAC", key, bytes.encode(signedPayload));
       const decision = await fetch(base + "/decide", {
         method: "POST",
         credentials: "omit",
         headers: {
           "Content-Type": "application/json",
-          Authorization: "Bearer " + token,
+          Authorization: authorization,
+          "x-shield-time": stamp,
+          "x-shield-nonce": nonce,
+          "x-shield-signature": hex(new Uint8Array(signature)),
         },
-        body: JSON.stringify({
-          tool: "read_order",
-          arguments: { order_id: "101" },
-        }),
+        body,
         signal: AbortSignal.timeout(15000),
       });
       const data = await decision.json();
@@ -364,21 +375,13 @@ export function AgentManager() {
           <ConnectionCheck item={item} />
           <h3 className="font-bold">Connect from Python</h3>
           <p className="my-2 text-sm">
-            Set AGENTSHIELD_API_KEY in the agent process. Install requests.
-            Replace the arguments with the tool’s actual inputs. On signed
-            gateways, enroll the agent and use the signing SDK.
+            Set AGENTSHIELD_API_KEY in the agent process. Install the AgentShield Python SDK from backend/sdk/python_sdk.
+            For enrolled profiles also set AGENTSHIELD_SIGNING_SECRET.
           </p>
-          <pre className="bg-slate-950 p-4 overflow-auto text-xs">{`import os, requests
-api = "${API_URL}/api/v1"
-auth = requests.post(api + "/agents/token",
-    json={"api_key": os.environ["AGENTSHIELD_API_KEY"]}, timeout=15)
-auth.raise_for_status()
-response = requests.post(api + "/decide",
-    headers={"Authorization": "Bearer " + auth.json()["access_token"]},
-    json={"tool": "${item.agent.scopes.find((s) => s.startsWith("use:"))?.slice(4)}", "arguments": {}}, timeout=15)
-response.raise_for_status()
-decision = response.json()
-print(decision["verdict"], decision["decision_id"])
+          <pre className="bg-slate-950 p-4 overflow-auto text-xs">{`from shield.client import ShieldClient
+client = ShieldClient(api_url="${API_URL}")
+decision = client.decide(tool="${item.agent.scopes.find((s) => s.startsWith("use:"))?.slice(4)}", arguments={})
+print(decision.verdict, decision.decision_id)
 # Only run the tool on ALLOW. Respect masked_arguments.`}</pre>
           <button className="btn-ghost mt-3" onClick={() => set(undefined)}>
             Done · hide key

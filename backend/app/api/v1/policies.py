@@ -5,13 +5,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.risk_engine.catalog import strongest
 from app.core.config import settings
 from app.core.deps import get_current_agent, get_db
 
 # get_optional_agent removed — all policy endpoints now require auth
 from app.detection.pii.masker import mask_pii_in_data
 from app.policy_engine.dsl import PolicyParseError, load_and_validate
+from app.risk_engine.catalog import strongest
 from app.risk_engine.deterministic import evaluate as evaluate_risk
 from app.risk_engine.signals import extract_signals
 from app.schemas.policy import (

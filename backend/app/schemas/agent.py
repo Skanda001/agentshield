@@ -67,6 +67,7 @@ class AgentTokenRequest(BaseModel):
 
 
 class AgentTokenResponse(BaseModel):
+    signing_key: str
     access_token: str
     token_type: str = "bearer"
     expires_in: int

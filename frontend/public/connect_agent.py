@@ -2,6 +2,9 @@
 
 import asyncio
 import getpass
+import hashlib
+import hmac
+import secrets
 import json
 import os
 import re
@@ -45,10 +48,20 @@ def serve(base, planner):
 
     def post(path, data):
         headers = {"Content-Type": "application/json"}
+        body = json.dumps(data, allow_nan=False).encode()
         if token:
             headers["Authorization"] = "Bearer " + token
+            stamp = str(int(time.time()))
+            nonce = secrets.token_hex(16)
+            digest = hashlib.sha256(headers["Authorization"].encode()).hexdigest()
+            prefix = f"POST /api/v1/{path}\n{stamp}\n{nonce}\n{digest}\n".encode()
+            headers.update({
+                "x-shield-time": stamp,
+                "x-shield-nonce": nonce,
+                "x-shield-signature": hmac.digest(secret.encode(), prefix + body, "sha256").hex(),
+            })
         req = urllib.request.Request(  # noqa: S310 - scheme checked above, redirects disabled
-            base.rstrip("/") + "/api/v1/" + path, json.dumps(data).encode(), headers
+            base.rstrip("/") + "/api/v1/" + path, body, headers
         )
         with client.open(req, timeout=20) as response:
             return json.load(response)
@@ -57,7 +70,9 @@ def serve(base, planner):
     while True:
         try:
             if not token:
-                token = post("agents/token", {"api_key": key})["access_token"]
+                session = post("agents/token", {"api_key": key})
+                token = session["access_token"]
+                secret = os.getenv("AGENTSHIELD_SIGNING_SECRET") or session["signing_key"]
                 print("Authenticated. Waiting for dashboard tests.", flush=True)
             job = post("workspaces/connector/poll", {})
             if job:

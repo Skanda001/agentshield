@@ -10,7 +10,6 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.risk_engine.catalog import strongest
 from app.audit import chain as audit_chain
 from app.core.crypto import canonical_json, hmac_sha256_hex
 from app.db.models.agent import Agent
@@ -18,6 +17,7 @@ from app.db.models.decision import Decision
 from app.gateway.history import Context
 from app.gateway.tool_adapter import NormalizedCall, ToolCall, normalize
 from app.kill_switch import controller as kill_switch_controller
+from app.risk_engine.catalog import strongest
 from app.risk_engine.deterministic import RiskResult, _verdict_for, evaluate
 from app.risk_engine.signals import extract_signals
 from app.schemas.decision import DecideResponse, Signal

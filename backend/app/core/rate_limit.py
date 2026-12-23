@@ -6,10 +6,11 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 import redis.asyncio as aioredis
-from fastapi import HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.deps import get_current_agent
 from app.core.local_limit import permitted
 from app.db.session import AsyncSessionLocal
 
@@ -38,11 +39,11 @@ async def _get_redis() -> aioredis.Redis | None:
 
 
 def rate_limit(
-    key_prefix: str, max_calls: int, window_seconds: int
+    key_prefix: str, max_calls: int, window_seconds: int, *, by_agent=False
 ) -> Callable[[Request], Coroutine[Any, Any, None]]:
     """Return a FastAPI dependency that enforces a fixed-window rate limit.
 
-    Key  : ``rl:{key_prefix}:{client_ip}``
+    Key  : ``rl:{key_prefix}:{identity}``
     Production uses a shared, atomic PostgreSQL counter per route and client.
     Development uses Redis with an in-process fallback.
 
@@ -53,10 +54,14 @@ def rate_limit(
     """
 
     async def _dependency(request: Request) -> None:
-        # Let the ASGI server resolve forwarded addresses from trusted proxies.
-        client_ip = request.client.host if request.client else "unknown"
+        await enforce(request.client.host if request.client else "unknown")
+
+    async def _agent(agent=Depends(get_current_agent)):
+        await enforce(f"{agent.tenant_id}:{agent.id}")
+
+    async def enforce(identity: str) -> None:
         if settings.APP_ENV == "production":
-            slot = "limit:" + key_prefix + ":" + hashlib.sha256(client_ip.encode()).hexdigest()
+            slot = "limit:" + key_prefix + ":" + hashlib.sha256(identity.encode()).hexdigest()
             async with AsyncSessionLocal() as db:
                 count = await db.scalar(
                     text("""
@@ -86,7 +91,7 @@ def rate_limit(
                 )
             return
         redis = await _get_redis()
-        redis_key = f"rl:{key_prefix}:{client_ip}"
+        redis_key = f"rl:{key_prefix}:{identity}"
         try:
             if redis is None:
                 raise ConnectionError("No Redis pool")
@@ -116,4 +121,4 @@ def rate_limit(
             if not permitted(redis_key, max_calls, window_seconds):
                 raise HTTPException(status_code=429, detail="Local rate limit exceeded") from exc
 
-    return _dependency
+    return _agent if by_agent else _dependency

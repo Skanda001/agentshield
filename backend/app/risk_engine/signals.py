@@ -4,14 +4,14 @@ Signals are deterministic and explainable.
 ML models (v2) will be layered on top later, not replace these.
 """
 import os
-from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from app.core.constants import ALLOW_MAX, BLOCK_MIN
 from app.detection.injection.heuristics import detect as detect_injection
 from app.detection.injection.monitor import predict, recommends_review
 from app.detection.pii.presidio_wrapper import detect as detect_pii
-from app.core.constants import ALLOW_MAX, BLOCK_MIN
 from app.risk_engine.catalog import TOOLS
 from app.schemas.decision import Signal
 

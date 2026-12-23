@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.risk_engine.catalog import LEVELS
-
 from app.schemas.policy import PolicyDocument, RuleSchema
 
 # Higher = more restrictive. Used for tie-breaking at equal priority.

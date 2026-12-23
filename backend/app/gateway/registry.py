@@ -1,5 +1,5 @@
-from app.risk_engine.catalog import strongest
 from app.gateway.identity import Denied
+from app.risk_engine.catalog import strongest
 
 
 def resolve(item, payload, scopes):

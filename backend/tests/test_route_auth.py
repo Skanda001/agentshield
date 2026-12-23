@@ -41,20 +41,12 @@ OPEN_ROUTES: set[tuple[str, str]] = {
 
 def _has_auth_dep(route: APIRoute) -> bool:
     """Return True if the route has get_current_agent or get_optional_agent as a dependency."""
-    for dep in route.dependencies:
-        if dep.dependency in (get_current_agent, get_optional_agent):
+    pending = list(route.dependant.dependencies)
+    while pending:
+        dep = pending.pop()
+        if dep.call in (get_current_agent, get_optional_agent):
             return True
-    # Also check endpoint function's own parameter defaults
-    import inspect
-    try:
-        sig = inspect.signature(route.endpoint)
-    except (ValueError, TypeError):
-        return False
-    for param in sig.parameters.values():
-        if param.default is not inspect.Parameter.empty:
-            dep_callable = getattr(param.default, "dependency", None)
-            if dep_callable in (get_current_agent, get_optional_agent):
-                return True
+        pending.extend(dep.dependencies)
     return False
 
 

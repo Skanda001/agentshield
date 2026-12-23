@@ -23,8 +23,16 @@ def profile(tenant, agent):
     return item
 
 
-async def verify(item, headers, body, scope, redis):
-    secret = os.environ[item["secret_env"]].encode()
+def session_key(token):
+    """Domain-separated signing credential bound to one bearer token."""
+    from app.core.config import settings
+    return hmac.digest(settings.API_KEY_HMAC_SECRET.encode(),
+                       b"shield-session-v1\0" + token.encode(), "sha256").hex()
+
+
+async def verify(item, headers, body, scope, redis, path="/api/v1/decide"):
+    secret = (os.environ[item["secret_env"]] if item is not None else
+              session_key(headers["authorization"].split()[1])).encode()
     if len(secret) < 32:
         raise ValueError("Signing key is too short")
     stamp = headers.get("x-shield-time", "")
@@ -35,7 +43,7 @@ async def verify(item, headers, body, scope, redis):
     if not re.fullmatch("[a-f0-9]{32}", nonce) or not re.fullmatch("[a-f0-9]{64}", signature):
         raise Denied("Malformed signature or nonce")
     token_hash = hashlib.sha256(headers["authorization"].encode()).hexdigest()
-    prefix = f"POST /api/v1/decide\n{stamp}\n{nonce}\n{token_hash}\n".encode()
+    prefix = f"POST {path}\n{stamp}\n{nonce}\n{token_hash}\n".encode()
     expected = hmac.digest(secret, prefix + body, "sha256").hex()
     if not hmac.compare_digest(signature, expected):
         raise Denied("Invalid decision signature")

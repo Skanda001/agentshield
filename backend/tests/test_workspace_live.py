@@ -81,12 +81,18 @@ def test_workspace(monkeypatch):
         owner = login(create().json()["api_key"])
         payload = {"name": "Bot" + uuid4().hex[:6], "role": "support", "tools": ["read_order"]}
         member = c.post("workspaces/agents", headers=owner, json=payload).json()
-        bot = login(member["api_key"])
+        from tests.signing import sign
+        session = c.post("agents/token", json={"api_key": member["api_key"]}).json()
+        bot = auth(session["access_token"])
         assert c.post("workspaces/agents", headers=bot, json=payload).status_code == 403
-        assert c.post("decide", headers=bot, json={"tool": "transfer_funds"}).status_code == 403
-        assert (
-            c.post("decide", headers=bot, json={"tool": "read_order"}).json()["verdict"] == "ALLOW"
-        )
+        request = c.build_request("POST", "decide", headers=bot, json={"tool": "read_order"})
+        assert c.send(request).status_code == 403
+        sign(request, session["signing_key"])
+        assert c.send(request).json()["verdict"] == "ALLOW"
+        assert c.send(request).status_code == 403
+        denied = c.build_request("POST", "decide", headers=bot, json={"tool": "transfer_funds"})
+        sign(denied, session["signing_key"])
+        assert c.send(denied).status_code == 403
         path = "workspaces/agents/" + member["agent"]["id"] + "/rotate"
         assert c.post(path, headers=login(create().json()["api_key"])).status_code == 404
         assert c.post(path, headers=owner).status_code == 200

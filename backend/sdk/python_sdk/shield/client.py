@@ -68,14 +68,16 @@ class ShieldClient:
         if not token:
             raise ShieldError("Token response missing access_token")
 
+        self._signing_key = r.json().get("signing_key")
         self._cached_token = token
         return token
 
     def _post_decision(self, url, body):
         secret = os.getenv("AGENTSHIELD_SIGNING_SECRET")
         headers = self._headers()
+        secret = secret or getattr(self, "_signing_key", None)
         if not secret:
-            return httpx.post(url, json=body, headers=headers, timeout=self.timeout)
+            raise ShieldBlocked("Gateway did not issue a signing key")
         data = json.dumps(body, allow_nan=False, separators=(",", ":")).encode()
         stamp = str(int(time.time()))
         nonce = secrets.token_hex(16)

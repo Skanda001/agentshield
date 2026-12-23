@@ -56,6 +56,7 @@ def create_agent_token(
         "tenant_id": tenant_id,
         "scopes": scopes,
         "type": "agent_access",
+        "jti": secrets.token_hex(16),
         "key_version": key_version(key_hash),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),

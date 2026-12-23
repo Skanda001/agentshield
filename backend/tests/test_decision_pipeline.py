@@ -48,6 +48,15 @@ async def test_policy_deny_blocks_delete_customer():
         assert r.status_code == 200, r.text
         token = r.json()["access_token"]
 
+        from tests.signing import sign
+        signing_key = r.json()["signing_key"]
+
+        async def signed(request):
+            if request.url.path == "/api/v1/decide":
+                sign(request, signing_key)
+
+        client.event_hooks["request"].append(signed)
+
         # 4. Load a policy that denies delete_customer
         policy_doc = {
             "name": f"test-policy-{slug}",

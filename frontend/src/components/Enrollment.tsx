@@ -18,7 +18,7 @@ export default function Enrollment(){
   const others = registry.data?.filter(agent => !enrolled.has(agent.name))
   return <section className="enrollment">
     <div className="signature"><Fingerprint size={27}/><div><h3>Workspace agents</h3>
-    <p>{isError?"Unable to load enrollment":!data?"Checking settings…":data.enforced?"Signed requests required on /decide":"Optional signing · legacy mode"}</p></div>
+    <p>{isError?"Unable to load enrollment":!data?"Checking settings…":data.enforced?"Signed requests required on /decide":"Session signatures required on /decide"}</p></div>
     <span>{registry.data ? registry.data.length+" registered" : registry.isError ? "Directory unavailable" : "Loading…"}
       {data?.enforced && <> · {data.agents.length} enrolled for signing</>}</span></div>
     {data && !!others?.length && <details className="directory">

@@ -24,7 +24,7 @@ from app.db.models.agent import Agent
 from app.db.models.approval import Approval
 from app.db.models.tenant import Tenant
 from app.gateway.decision_pipeline import run as run_pipeline
-from app.gateway.guard import authorize
+from app.gateway.guard import authorize, signed_agent
 from app.gateway.mailbox import Mailbox
 from app.gateway.playground import eligible, execute
 from app.gateway.tool_adapter import ToolCall
@@ -130,7 +130,7 @@ async def register(
 @router.post(
     "/agents",
     response_model=AgentCreateResponse,
-    dependencies=[Depends(rate_limit("onboard", 30, 60))],
+    dependencies=[Depends(rate_limit("onboard", 30, 60, by_agent=True))],
 )
 async def add(
     payload: Member, db: DB, response: Response, agent: Agent = Depends(get_current_agent)
@@ -224,7 +224,7 @@ class Message(BaseModel):
     approval_id: UUID | None = None
 
 
-@router.post("/lab/run", dependencies=[Depends(rate_limit("live-order-lab", 60, 60))])
+@router.post("/lab/run", dependencies=[Depends(rate_limit("live-order-lab", 60, 60, by_agent=True))])
 async def run_support_agent(
     payload: Message, request: Request, db: DB, agent: Agent = Depends(get_current_agent)
 ):
@@ -367,7 +367,7 @@ async def play_status(
     }
 
 
-@router.post("/agents/{agent_id}/play", dependencies=[Depends(rate_limit("play", 20, 60))])
+@router.post("/agents/{agent_id}/play", dependencies=[Depends(rate_limit("play", 20, 60, by_agent=True))])
 async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(get_current_agent)):
     store, key = await selected(db, agent, agent_id)
     if not await store.exists(key + ":online"):
@@ -394,8 +394,12 @@ async def play(agent_id: UUID, payload: Prompt, db: DB, agent: Agent = Depends(g
     return job
 
 
+connector_limit = rate_limit("connector", 120, 60, by_agent=True)
+
+
 @router.post("/connector/poll")
-async def poll(request: Request, db: DB, agent: Agent = Depends(get_current_agent)):
+async def poll(request: Request, db: DB, agent: Agent = Depends(signed_agent)):
+    await connector_limit(agent)
     store, key = await mailbox(db, agent)
     await store.set(key + ":online", "1", ex=12)
     raw = await store.get(key)
@@ -415,8 +419,9 @@ async def propose(
     payload: Proposal,
     request: Request,
     db: DB,
-    agent: Agent = Depends(get_current_agent),
+    agent: Agent = Depends(signed_agent),
 ):
+    await connector_limit(agent)
     store, key = await mailbox(db, agent)
     raw = await store.get(key)
     if (

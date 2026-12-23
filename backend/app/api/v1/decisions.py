@@ -10,7 +10,7 @@ from app.core.deps import get_current_agent, get_db
 from app.core.rate_limit import rate_limit
 from app.db.models.decision import Decision
 from app.gateway.decision_pipeline import run as run_pipeline
-from app.gateway.guard import authorize
+from app.gateway.guard import authorize, signed_agent
 from app.gateway.tool_adapter import ToolCall
 from app.schemas.decision import DecideRequest, DecideResponse, DecisionOut
 
@@ -21,11 +21,11 @@ router = APIRouter(tags=["decisions"])
 async def decide(
     payload: DecideRequest,
     request: Request,
-    agent=Depends(get_current_agent),
+    agent=Depends(signed_agent),
     db: AsyncSession = Depends(get_db),
-    _rl: None = Depends(rate_limit("decide", max_calls=120, window_seconds=60)),
+    _rl: None = Depends(rate_limit("decide", max_calls=120, window_seconds=60, by_agent=True)),
 ):
-    """Make a security decision. Rate limited: 120 requests/minute per agent IP."""
+    """Make a security decision. Rate limited: 120 requests/minute per agent."""
     context = await authorize(request, agent, payload)
     result = await run_pipeline(
         db,
