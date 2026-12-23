@@ -8,6 +8,8 @@ restrictive effect (deny > escalate > allow).
 from dataclasses import dataclass
 from typing import Any
 
+from app.risk_engine.catalog import LEVELS
+
 from app.schemas.policy import PolicyDocument, RuleSchema
 
 # Higher = more restrictive. Used for tie-breaking at equal priority.
@@ -39,7 +41,7 @@ def _field_matches(rule_value: str | None, ctx_value: str) -> bool:
 
 
 def _conditions_match(
-    conditions: dict[str, Any], ctx: EvalContext
+    conditions: dict[str, Any], ctx: EvalContext, *, minimum=False
 ) -> tuple[bool, str]:
     if not conditions:
         return True, ""
@@ -48,7 +50,10 @@ def _conditions_match(
         if key == "data_classification":
             if ctx.data_classification is None:
                 return False, "missing data_classification"
-            if str(expected).lower() != ctx.data_classification.lower():
+            level, actual = str(expected).lower(), ctx.data_classification.lower()
+            if minimum and level in LEVELS and actual in LEVELS and LEVELS.index(actual) >= LEVELS.index(level):
+                continue
+            if level != actual:
                 return False, f"data_classification != {expected}"
 
         elif key == "destination":
@@ -93,7 +98,7 @@ def _rule_matches(rule: RuleSchema, ctx: EvalContext) -> tuple[bool, str]:
         return False, "action mismatch"
     if not _field_matches(rule.resource, ctx.resource_type):
         return False, "resource mismatch"
-    return _conditions_match(rule.conditions, ctx)
+    return _conditions_match(rule.conditions, ctx, minimum=rule.effect in {"deny", "mask", "escalate"})
 
 
 def _specificity(rule: RuleSchema) -> int:

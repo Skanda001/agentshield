@@ -20,5 +20,5 @@ def resolve(item, payload, scopes):
         if not isinstance(value, str) or value not in choices:
             raise Denied("Resource outside permitted set")
     payload.resource_type = resource
-    payload.data_classification = strongest(rule["classification"], payload.data_classification)
+    payload.data_classification = strongest(rule["classification"], getattr(payload, "data_classification", None))
     return rule
