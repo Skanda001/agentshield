@@ -38,7 +38,7 @@ COPY alembic.ini ./alembic.ini
 COPY alembic ./alembic
 COPY app ./app
 ENV AGENTSHIELD_SHADOW_MODEL=/app/app/detection/injection/review.json
-RUN python -c "from app.detection.injection.monitor import mode; assert mode() == 'monitor'"
+RUN python -c "from app.detection.injection.monitor import mode; assert mode() == 'corroborated_review'"
 COPY policies ./policies
 COPY external_agents ./external_agents
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
