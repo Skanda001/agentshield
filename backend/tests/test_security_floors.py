@@ -8,3 +8,17 @@ def test_server_metadata():
     assert evaluate(tool="cleanup_record", arguments={}).verdict == "HITL"
     assert evaluate(tool="read_order", resource_type="credential", arguments={}).verdict == "HITL"
     assert strongest("public", "restricted") == strongest("restricted", "public") == "restricted"
+
+
+async def test_reject_unprivileged_mutations():
+    from types import SimpleNamespace
+    import pytest
+    from fastapi import HTTPException
+    from app.api.v1 import agents, kill_switch
+
+    agent = SimpleNamespace(scopes=["approver"])
+    for call in (agents.suspend(None, None, agent), kill_switch.activate(None, None, agent),
+                 kill_switch.deactivate(None, None, None, agent)):
+        with pytest.raises(HTTPException) as error:
+            await call
+        assert error.value.status_code == 403

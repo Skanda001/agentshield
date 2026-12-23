@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import get_current_agent, get_db
+from app.core.deps import get_current_agent, get_db, require_admin
 from app.db.models.agent import Agent
 from app.kill_switch.controller import check as check_kill_switch
 from app.schemas.kill_switch import (
@@ -17,18 +17,6 @@ from app.services import kill_switch_service as svc
 
 router = APIRouter(tags=["kill-switch"])
 
-_ADMIN_SCOPES = {"admin", "superadmin"}
-
-
-def _require_admin(agent: Agent) -> None:
-    """Raise 403 if the agent does not have an admin scope."""
-    agent_scopes = set(agent.scopes or [])
-    if not agent_scopes.intersection(_ADMIN_SCOPES):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin scope required to manage kill switches",
-        )
-
 
 @router.post(
     "/kill-switch/activate",
@@ -40,9 +28,7 @@ async def activate(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
-    # Global scope requires admin role
-    if payload.scope == "global":
-        _require_admin(agent)
+    require_admin(agent)
 
     # Non-global scopes: target_id must belong to the caller's tenant
     if payload.scope in ("agent", "tenant") and payload.target_id:
@@ -76,17 +62,13 @@ async def deactivate(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
+    require_admin(agent)
     ks = await svc.get_switch(db, kill_switch_id)
     if not ks:
         raise HTTPException(status_code=404, detail="Kill switch not found")
 
-    # Global switches can only be deactivated by admins
-    if ks.scope == "global":
-        _require_admin(agent)
-    else:
-        # Non-global: must belong to caller's tenant
-        if str(ks.tenant_id) != str(agent.tenant_id):
-            raise HTTPException(status_code=404, detail="Kill switch not found")
+    if ks.scope != "global" and str(ks.tenant_id) != str(agent.tenant_id):
+        raise HTTPException(status_code=404, detail="Kill switch not found")
 
     # deactivated_by always from the authenticated principal
     deactivated_by = agent.name or str(agent.id)

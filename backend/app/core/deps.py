@@ -103,3 +103,8 @@ async def get_optional_agent(
         return None
 
     return agent
+
+
+def require_admin(agent):
+    if not {"admin", "superadmin"}.intersection(agent.scopes or ()):
+        raise HTTPException(403, "Admin scope required")

@@ -139,6 +139,8 @@ async def suspend(
     db: AsyncSession = Depends(get_db),
     current=Depends(get_current_agent),
 ):
+    from app.core.deps import require_admin
+    require_admin(current)
     # Verify the target agent belongs to the caller's tenant
     target = await registry.get_agent(db, agent_id)
     if not target or str(target.tenant_id) != str(current.tenant_id):
