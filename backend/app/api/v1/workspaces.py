@@ -446,6 +446,7 @@ async def propose(
                 db,
                 agent=agent,
                 context=context,
+                data_classification=call.data_classification,
                 call=ToolCall(tool=call.tool, arguments=args, resource_type=call.resource_type),
             )
             decision = result.response
@@ -499,6 +500,7 @@ async def resume_sandbox(request, db, agent, store, key, raw, job):
             db,
             agent=agent,
             context=context,
+            data_classification=call.data_classification,
             call=ToolCall(
                 tool=call.tool,
                 arguments=args,

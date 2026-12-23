@@ -132,6 +132,8 @@ async def run(
                 rejection_reason = "Approval has already been used (single-use constraint)"
             elif approved_obj.status != "approved":
                 rejection_reason = f"Approval is not approved (status: {approved_obj.status})"
+            elif any(signal.name == "amount" for signal in sig.signals):
+                rejection_reason = "Payment violates the current amount limit"
             elif approved_obj.expires_at <= datetime.now(UTC):
                 approved_obj.status = "expired"
                 rejection_reason = "Approval has expired"

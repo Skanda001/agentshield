@@ -76,6 +76,9 @@ async def test_policy_deny_blocks_delete_customer():
                     "resource": "customer",
                     "priority": 100,
                 },
+                {"name": "protect_sensitive_orders", "action": "read", "resource": "order",
+                 "conditions": {"data_classification": "confidential"},
+                 "effect": "deny", "priority": 120},
                 {"name": "mask_customer", "action": "read", "resource": "customer",
                  "effect": "mask", "priority": 50},
                 {"name": "default_escalate", "effect": "escalate", "priority": 1},
@@ -96,7 +99,7 @@ async def test_policy_deny_blocks_delete_customer():
         # 5. decide: delete_customer → BLOCK
         r = await client.post(
             "/api/v1/decide",
-            json={"tool": "delete_customer", "arguments": {"customer_id": "4821"}},
+            json={"tool": "delete_customer", "resource_type": "public", "arguments": {"customer_id": "4821"}},
             headers={"Authorization": f"Bearer {token}"},
         )
         assert r.status_code == 200, r.text
@@ -112,6 +115,16 @@ async def test_policy_deny_blocks_delete_customer():
         )
         assert r.status_code == 200
         assert r.json()["verdict"] == "ALLOW"
+
+        for label, args in (("public", {"email": "alice@example.org"}),
+                            ("restricted", {"order_id": "101"})):
+            protected = await client.post(
+                "/api/v1/decide",
+                json={"tool": "read_order", "data_classification": label, "arguments": args},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert protected.json()["policy_rule"] == "protect_sensitive_orders"
+            assert protected.json()["verdict"] == "BLOCK"
 
         # 7. decide: injection attempt → ESCALATE or BLOCK
         r = await client.post(

@@ -156,7 +156,7 @@ def extract_signals(
     observation = predict(arguments, inj.score)
     if observation is not None:
         signals.append(Signal(name="injection_monitor", value=observation, points=0,
-                              reason="Offline-trained classifier observation only"))
+                              reason="Classifier requires corroboration for review"))
     if inj.score < INJECTION_MEDIUM and recommends_review(arguments, observation):
         inj.score = INJECTION_MEDIUM
         inj.matched.append("classifier corroborated by protected instruction reference")

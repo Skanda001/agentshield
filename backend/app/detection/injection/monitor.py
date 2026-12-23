@@ -26,13 +26,13 @@ def mode():
     if not path:
         return "off"
     try:
-        return "monitor" if load_model(path) else "unavailable"
+        return "corroborated_review" if load_model(path) else "unavailable"
     except (OSError, ValueError, AttributeError, TypeError):
         return "unavailable"
 
 
 def predict(arguments, rule_score):
-    if mode() != "monitor":
+    if mode() != "corroborated_review":
         return None
     model = load_model(os.environ["AGENTSHIELD_SHADOW_MODEL"])
     text = _normalize(_flatten(arguments)).casefold()

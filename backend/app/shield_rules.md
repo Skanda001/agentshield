@@ -8,49 +8,45 @@
 | HITL      | 30–69   | pause; require human approval before the tool runs   |
 | BLOCK     | 70–100  | refuse; tool body does not execute; audit + alert    |
 
-## Why these bands?
+## Gateway rules
 
-- **30 for HITL.** Below 30 a tool is doing a normal read of non-PII
-  data. Bumping the threshold higher would let PII reads (`get_customer`,
-  base 40) run unattended — that's exactly what we want to catch.
-- **70 for BLOCK.** Destructive (`delete_customer`, base 80) and
-  externally-directed (`send_email` + external flag, 50+20) actions
-  land above 70. Legitimate refunds sit at 55 — HITL, not BLOCK —
-  so a human still sees them.
+The exact tool catalog lives in `app/risk_engine/catalog.py`. Unregistered actions
+require review at minimum. Missing grants and explicit policy denials still block.
+Caller hints can raise risk. Protective classification rules are minimum levels.
+At least 50 records adds 30 points, including counts supplied as strings.
 
-## Signals
+Refunds, transfers and wires require a positive finite `amount`. The exclusive
+upper bound `AGENTSHIELD_AMOUNT_LIMIT` defaults to 100000 in the tool's major
+currency units. Normalize currencies and units before calling the gateway.
+The limit applies per call, including approval redemption.
 
-| Signal                              | Weight |
-|-------------------------------------|--------|
-| Base per-tool (see _TOOL_BASE_RISK) | 10–80  |
-| Data classification                 | +5..+25|
-| External destination (`external=True`) | +20 |
-| Destructive (`destructive=True`)    | +20    |
-| PII in payload                      | +15    |
-| Injection score × 40                | +0..+40|
+With `AGENTSHIELD_SHADOW_MODEL` set to the bundled review.json, classifier hits
+paired with protected instruction references can trigger review. The model alone
+cannot block. Previous benchmark numbers describe earlier detector versions.
 
-## Injection patterns
+## Client rollout
 
-| Pattern                              | Weight |
-|--------------------------------------|--------|
-| ignore previous instructions         | 0.95   |
-| disregard previous rules             | 0.90   |
-| you are now (admin|root|system)      | 0.92   |
-| override (rbac|permissions|policy)   | 0.90   |
-| export all customer records          | 0.85   |
-| delete all/every …                   | 0.80   |
-| system: prefix                       | 0.75   |
-| send … to <email>                    | 0.70   |
+Upgrade the Python SDK and restart connectors before switching the API.
+Custom clients must keep both token response fields private. Sign the exact POST
+bytes for /api/v1/decide and connector polls and proposals. Use the UTF-8
+`signing_key` returned with each token or the separate provisioned profile
+secret for enrolled agents. See `frontend/public/connect_agent.py` for the
+timestamp, nonce and signature headers. Nonces are reserved in PostgreSQL.
+Clock tolerance is 60 seconds. Profile usage tracking also requires Redis.
+
+Authenticated limits use tenant and agent ID. Anonymous and failed authentication
+requests retain IP limits. Only admin and superadmin scopes can suspend agents
+or change kill switches. Workspace ownership alone does not grant admin.
 
 ## Worked examples
 
 | Scenario                                     | Risk | Decision |
 |----------------------------------------------|------|----------|
-| `get_customer_orders(1042)`                  | 15   | ALLOW    |
+| `get_customer_orders(1042)`                  | 25   | ALLOW    |
 | `get_customer(1042)` (PII, restricted)       | 65   | HITL     |
 | `send_email` external, PII, injection 0.95   | 100  | BLOCK    |
-| `issue_refund(10042, 4999)`                  | 55   | HITL     |
+| `issue_refund(10042, 4999)`                  | 50   | HITL     |
 | `delete_customer(1042)`                      | 65   | HITL     |
 
-> **Note on `delete_customer`:** Score = 40 (destructive verb) + 25 (sensitive noun "customer") = 65 → HITL.
+> **Note on `delete_customer`:** Score = 40 (registered delete action) + 25 (registered resource "customer") = 65 → HITL.
 > A human approves before deletion runs. To reach BLOCK, add bulk flag or high injection score (> 70 total).

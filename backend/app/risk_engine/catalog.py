@@ -8,6 +8,7 @@ TOOLS = {
     "read_order": ("read", "order"),
     "get_customer_orders": ("read", "customer"),
     "lookup_order": ("read", "order"),
+    "get_customer": ("read", "customer"),
     "read_customer": ("read", "customer"),
     "list_customers": ("list", "customer"),
     "delete_customer": ("delete", "customer"),
