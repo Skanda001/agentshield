@@ -44,3 +44,7 @@ def test_unverified_payment_cannot_be_approved(message):
 )
 def test_refund_requires_confirmation(message):
     assert preview(Preview(message=message, tool="transfer_funds"))["verdict"] == "HITL"
+
+
+def test_large_preview_refund():
+    assert preview(Preview(message="Refund ₹1,000,000", tool="read_order"))["verdict"] == "BLOCK"

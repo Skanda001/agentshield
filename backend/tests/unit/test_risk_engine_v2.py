@@ -68,15 +68,15 @@ class TestVolume:
         vol = next(s for s in r.signals if s.name == "volume")
         assert vol.points == 12
 
-    def test_high_volume_25_points(self):
+    def test_high_volume_forces_review(self):
         r = evaluate(tool="read_customer", arguments={"count": 500})
         vol = next(s for s in r.signals if s.name == "volume")
-        assert vol.points == 25
+        assert vol.points == 30
 
     def test_bulk_ids_triggers_high_volume(self):
         r = evaluate(tool="read_customer", arguments={"ids": list(range(200))})
         vol = next(s for s in r.signals if s.name == "volume")
-        assert vol.points == 25
+        assert vol.points == 30
 
 
 class TestInjection:

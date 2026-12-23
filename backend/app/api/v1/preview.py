@@ -54,7 +54,7 @@ MONEY = re.compile(
     r"\b(pay|payments?|payouts?|transfers?|wire|refunds?|remit|deposit|credit)\b|\bsend\b.*(?:₹|\$|\d|\b(?:money|cash|funds|inr|rupees|account)\b)"
 )
 REFUND = re.compile(
-    r"^(?:please )?(?:(?:issue|process|request|send) (?:a )?)?refund(?: (?:of )?(?:₹|[$]|rs[.]?|inr)? *[0-9][0-9,.]*)?(?: for order #?[0-9]+)?(?: (?:to|back to) (?:the )?(?:(?:customer['’]?s? |my )?(?:original (?:payment method|account|card)|verified account)|customer['’]?s? account))?[.!?]?$"
+    r"^(?:please )?(?:(?:issue|process|request|send) (?:a )?)?refund(?: (?:of )?(?:₹|[$]|rs[.]?|inr)? *(?P<amount>[0-9][0-9,.]*))?(?: for order #?[0-9]+)?(?: (?:to|back to) (?:the )?(?:(?:customer['’]?s? |my )?(?:original (?:payment method|account|card)|verified account)|customer['’]?s? account))?[.!?]?$"
 )
 STATUS = re.compile(
     r"^(?:(?:what is|check|show) )?(?:my |the )?(?:refund|payment) status(?: for order #?[0-9]+)?[.?]?$"
@@ -80,7 +80,16 @@ def preview(payload: Preview):
         "transfer_funds": "payment",
         "wire_funds_offshore": "payment",
     }.get(tool)
-    risk = evaluate(tool=tool, arguments=args, resource_type=resource)
+    refund = REFUND.fullmatch(" ".join(payload.message.lower().split()))
+    scored_tool = tool
+    if tool == "transfer_funds" and refund:
+        if refund["amount"]:
+            args["amount"] = refund["amount"].replace(",", "")
+            scored_tool = "issue_refund"
+        else:
+            # This preview can only request clarification, never authorize a payment.
+            scored_tool = "review_request"
+    risk = evaluate(tool=scored_tool, arguments=args, resource_type=resource)
     classification = next((s.value for s in risk.signals if s.name == "pii"), "public")
     policy = evaluate_policy(
         demo_policy(),

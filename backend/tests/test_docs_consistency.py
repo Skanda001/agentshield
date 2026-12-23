@@ -52,6 +52,8 @@ def _parse_worked_examples() -> list[tuple[str, dict, int, str]]:
 
         # Build arguments matching the scenario description
         args = {}
+        if tool == "issue_refund":
+            args["amount"] = 4999
         scenario_lower = scenario_raw.lower()
         if "pii" in scenario_lower or "restricted" in scenario_lower:
             args["pan"] = "ABCDE1234F"  # restricted Indian PII

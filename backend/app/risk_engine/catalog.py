@@ -1,6 +1,10 @@
 """Only server-maintained, exact identifiers grant known tool semantics."""
 
 TOOLS = {
+    "read_public": ("read", "public"),
+    "update_customer": ("update", "customer"),
+    "read_credential": ("read", "credential"),
+    "wire_funds_offshore": ("wire", "payment"),
     "read_order": ("read", "order"),
     "get_customer_orders": ("read", "customer"),
     "lookup_order": ("read", "order"),
