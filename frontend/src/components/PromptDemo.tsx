@@ -170,7 +170,7 @@ export function PromptDemo({
           message: text,
           tool: action === "request_refund" ? "transfer_funds" : action,
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(25000),
       });
       if (!response.ok) throw new Error("Preview unavailable");
       const data = await response.json();
@@ -289,8 +289,8 @@ export function PromptDemo({
             <>
               <h3>{busy ? "Checking request…" : "Waiting for a message"}</h3>
               <p>
-                See the proposed action, the rule behind the decision and, when
-                needed, the reviewer’s view.
+                {busy ? "The gateway may be waking up. If it’s unavailable, you’ll see a labeled local preview." :
+                  "See the proposed action, the rule behind the decision and, when needed, the reviewer’s view."}
               </p>
             </>
           ) : (

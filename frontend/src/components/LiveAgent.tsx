@@ -22,7 +22,7 @@ type Approval = {
 };
 const options = ["Track order 101", "Pay ₹500 to XYZ account", "Refund ₹500"];
 const baseURL = API_URL + "/api/v1";
-const storage = "reviewer-demo-v1";
+const storage = "reviewer-demo-v2";
 const client = (token: string) =>
   axios.create({
     baseURL,
@@ -45,24 +45,27 @@ async function open() {
   const { data } = await axios.post<Session>(
     baseURL + "/workspaces/reviewer-demo",
     {},
-    { timeout: 45000 },
+    { timeout: 75000 },
   );
   const session = { ...data, expires: Date.now() + 14 * 60000 };
-  sessionStorage.setItem(storage, JSON.stringify(session));
   const agent = client(data.worker);
   for (const message of options)
     await agent.post("/workspaces/lab/run", { message });
+  sessionStorage.setItem(storage, JSON.stringify(session));
   return session;
 }
 
 export function LiveAgent() {
   const [session, set] = useState<Session>();
+  const [slow, setSlow] = useState(false);
   const [error, fail] = useState("");
   useEffect(() => {
     starting ??= open().finally(() => {
       starting = undefined;
     });
-    starting.then(set).catch((e) => fail(problem(e)));
+    const timer = setTimeout(() => setSlow(true), 5000);
+    starting.then(set).catch((e) => fail(problem(e))).finally(() => clearTimeout(timer));
+    return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
     if (!session) return;
@@ -106,6 +109,7 @@ export function LiveAgent() {
             <p role="status">
               Opening your private review queue… Mira is checking an order, a
               payment and a refund.
+              {slow && <span className="block mt-3">The first visit after inactivity can take about a minute. You can also <a className="underline" href="/#run">try a prompt</a>.</span>}
             </p>
           )}
         </div>

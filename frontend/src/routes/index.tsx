@@ -1,3 +1,5 @@
+import {useEffect} from "react"
+import {API_URL} from "@/lib/api"
 import {LiveAgent} from "../components/LiveAgent"
 import {createFileRoute, Link} from "@tanstack/react-router"
 import {ArrowRight, ArrowUpRight, ShieldCheck, ArrowDown} from "lucide-react"
@@ -35,6 +37,15 @@ function Layers(){
 function Landing(){
   const {isAuthenticated}=useAuth()
   const demo=Route.useSearch({select: search => (search as {demo?:string}).demo})
+  useEffect(() => {
+    if (demo === "dashboard") return
+    // Wake the gateway once without creating a session or submitting a prompt.
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 60000)
+    fetch(API_URL + "/api/v1/health", {credentials:"omit", signal:controller.signal})
+      .catch(() => undefined).finally(() => clearTimeout(timer))
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [demo])
   if(demo==="dashboard") return <LiveAgent/>
   const destination=isAuthenticated?"/app":"/login"
   return <div className="review">
@@ -43,8 +54,8 @@ function Landing(){
       <Link className="enter" to={destination}>{isAuthenticated?"Dashboard":"Sign in"} <ArrowUpRight size={17}/></Link></nav>
     <section className="intro"><div>
       <small><i/> AI AGENT SECURITY</small>
-      <h1>One gateway.<br/>Many <em>agents.</em></h1>
-      <p>Connect agents across workflows with the Python SDK or HTTP API. Give each agent its own permissions, track its activity and review sensitive actions in one dashboard.</p>
+      <h1>Stop AI agents from taking risky actions <em>without approval.</em></h1>
+      <p>AgentShield checks each tool call before it runs. A support agent can look up an order, needs approval for a refund and can’t send money to another account.</p>
       <div className="actions"><a className="primary" href="#run">Try a prompt <ArrowDown size={17}/></a>
       {isAuthenticated?<Link to="/app">Open dashboard <ArrowRight size={17}/></Link>:<a href="/?demo=dashboard">Open reviewer dashboard <ArrowRight size={17}/></a>}</div>
     </div><Layers/></section>
@@ -52,7 +63,7 @@ function Landing(){
     <section id="metrics">
       <small>02 / OFFLINE CLASSIFIER EVALUATION</small>
       <h2>How well did the detector generalize?</h2>
-      <p>We trained on {data.train} deepset prompts and tested the same rules and classifier at a {data.threshold.toFixed(2)} threshold. The classifier runs in monitoring mode. Its predictions do not change live decisions.</p>
+      <p>This earlier offline test measured how often the detector spotted malicious instructions in text. It used {data.train} deepset training prompts and a {data.threshold.toFixed(2)} threshold. It does not measure how many unsafe actions the gateway prevents.</p>
       {[data.external, data].map(({dataset, evaluated, hybrid:m}) => (
         <article key={dataset} style={{marginTop:32}}>
           <h3><a href={"https://huggingface.co/datasets/"+dataset}>{dataset}</a> · {evaluated.toLocaleString("en-US")} prompts</h3>
@@ -60,7 +71,7 @@ function Landing(){
           <div className="scores">{[["Precision",m.precision],["Recall",m.recall],["F1 score",m.f1],["False positive rate",m.fpr]].map(([label,n])=><div key={label}>{label}<b>{(Number(n)*100).toFixed(1)}%</b></div>)}</div>
         </article>
       ))}
-      <p>We excluded {data.external.excluded} duplicate or overlapping prompts from the external test. These results measure prompt detection only. The high false alarm rate on the external test limits its use for enforcement.</p>
+      <p>We excluded {data.external.excluded} duplicate or overlapping prompts from the external test. The detector flagged about two thirds of harmless prompts in that test. That’s why a classifier flag alone never blocks a tool call.</p>
     </section>
   </div>
 }

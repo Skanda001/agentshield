@@ -11,7 +11,7 @@
 .review small{font:600 12px monospace;letter-spacing:1.4px;color:#197456}
 .review i{width:9px;height:9px;background:#10aa73;border-radius:50%}
 .review h1,.review h2,.review h3{font-weight:600;letter-spacing:-.061em;line-height:1.03;margin:18px 0}
-.review h1{font-size:clamp(42px,6.1vw,86px)}
+.review h1{text-wrap:balance;font-size:clamp(38px,4.5vw,62px)}
 .review em{font-family:Georgia,serif;font-weight:400;color:#10825c}
 .review p{font-size:17px;line-height:1.55;color:#526b62;max-width:730px}
 .intro p{max-width:520px;font-size:18px}
