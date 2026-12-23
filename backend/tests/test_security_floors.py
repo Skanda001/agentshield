@@ -22,3 +22,12 @@ async def test_reject_unprivileged_mutations():
         with pytest.raises(HTTPException) as error:
             await call
         assert error.value.status_code == 403
+
+
+def test_numeric_boundaries(monkeypatch):
+    monkeypatch.setenv("AGENTSHIELD_AMOUNT_LIMIT", "100000")
+    for amount in (1000000, "100000", "1e6", "NaN", -5, True, None):
+        assert evaluate(tool="issue_refund", arguments={"amount": amount}).verdict == "BLOCK"
+    assert evaluate(tool="refund_order", arguments={"amount": 500}).verdict == "HITL"
+    for limit in ("100000", 100000, "1e5", "NaN", False):
+        assert evaluate(tool="read_order", arguments={"count": 1, "limit": limit}).verdict == "HITL"

@@ -3,13 +3,15 @@
 Signals are deterministic and explainable.
 ML models (v2) will be layered on top later, not replace these.
 """
+import os
+from decimal import Decimal, InvalidOperation
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.detection.injection.heuristics import detect as detect_injection
 from app.detection.injection.monitor import predict
 from app.detection.pii.presidio_wrapper import detect as detect_pii
-from app.core.constants import ALLOW_MAX
+from app.core.constants import ALLOW_MAX, BLOCK_MIN
 from app.risk_engine.catalog import TOOLS
 from app.schemas.decision import Signal
 
@@ -46,17 +48,26 @@ PII_EXTERNAL_BONUS = {
 
 # ─── Helpers ──────────────────────────────────────────────────
 
+def number(value):
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return result if result.is_finite() and result >= 0 else None
+
+
 def estimate_volume(arguments: dict[str, Any]) -> int:
+    volume = HIGH_VOLUME_THRESHOLD if arguments.get("all") is True else 1
     for key in ("count", "limit", "max_results", "page_size"):
-        v = arguments.get(key)
-        if isinstance(v, int):
-            return v
-    ids = arguments.get("ids") or arguments.get("customer_ids")
-    if isinstance(ids, list):
-        return len(ids)
-    if "all" in arguments and arguments["all"] is True:
-        return HIGH_VOLUME_THRESHOLD * 10
-    return 1
+        if key in arguments:
+            size = number(arguments[key])
+            if size is None or size != size.to_integral_value():
+                return HIGH_VOLUME_THRESHOLD
+            volume = max(volume, int(min(size, 10**12)))
+    for key in ("ids", "customer_ids"):
+        if isinstance(arguments.get(key), list):
+            volume = max(volume, len(arguments[key]))
+    return volume
 
 
 # ─── Result container ─────────────────────────────────────────
@@ -108,13 +119,20 @@ def extract_signals(
     # 3. Volume
     volume = estimate_volume(arguments)
     if volume >= HIGH_VOLUME_THRESHOLD:
-        vol_points, vol_reason = 25, f"High volume ({volume} records)"
+        vol_points, vol_reason = ALLOW_MAX + 1, f"High volume ({volume} records)"
     elif volume >= MEDIUM_VOLUME_THRESHOLD:
         vol_points, vol_reason = 12, f"Elevated volume ({volume} records)"
     else:
         vol_points = 0
         vol_reason = f"Normal volume ({volume} record{'s' if volume != 1 else ''})"
     signals.append(Signal(name="volume", value=volume, points=vol_points, reason=vol_reason))
+
+    if action in {"refund", "transfer", "wire"}:
+        limit = number(os.getenv("AGENTSHIELD_AMOUNT_LIMIT", "100000"))
+        amount = number(arguments.get("amount"))
+        if not limit or not amount or amount >= limit:
+            signals.append(Signal(name="amount", value="invalid_or_over_limit", points=BLOCK_MIN,
+                                  reason="Missing, invalid or excessive payment amount"))
 
     # 4. External destination
     destination_points = 0
